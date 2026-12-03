@@ -213,6 +213,14 @@ async function loadStructure() {
     }
   }
 }
+// structure view shows one storey at a time (or all); the architecture elements give way to it
+function applyStructure() {
+  const idx = storeys.findIndex((s) => String(s.id) === currentFloor);
+  storeys.forEach((s, i) => {
+    s.arch.visible = !structOn;
+    s.struct.visible = structOn && (currentFloor === 'all' || i === idx);
+  });
+}
 async function toggleStructure() {
   const btn = $('structBtn');
   structOn = !structOn;
@@ -222,7 +230,7 @@ async function toggleStructure() {
     await structLoaded;
   }
   btn.textContent = '구조';
-  for (const s of storeys) { s.arch.visible = !structOn; s.struct.visible = structOn; }
+  applyStructure();
   $('structLegend').hidden = !structOn;
 }
 
@@ -328,6 +336,7 @@ function showFloor(key) {
       else if (o.userData.type === SPACE) o.visible = true;
     });
   });
+  applyStructure();
   document.querySelectorAll('#floors button[data-key]').forEach((b) => b.classList.toggle('on', b.dataset.key === key));
   const s = storeys[idx];
   if (!SCREEN) $('subtitle').textContent = s ? `${s.name} · ${heatOn ? '보관실별 수장 현황' : '실을 터치해 보세요'}` : 'BIM 기반 3D 건물 지도';
