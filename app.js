@@ -5,6 +5,7 @@ import * as WebIFC from './vendor/web-ifc-api.js';
 const MODEL_URL = 'model/building.ifc';
 const DATA_URL = 'data/rooms.json';
 const STRUCT_URL = 'data/structure.json';
+const LOADING_URL = 'data/loading.json';
 
 const $ = (id) => document.getElementById(id);
 const setMsg = (t) => { $('loadMsg').textContent = t; };
@@ -69,6 +70,7 @@ const elementStorey = new Map(); // expressID -> storey id
 const spaces = new Map();        // expressID -> {num, name, storeyId, mesh, edge}
 let rooms = {};
 let structure = null; // slab load-capacity results (Robot Structural Analysis)
+let loading = { unitKg: {}, defaultKg: 4, rack_kPa: 0 }; // assumed artifact weights + rack load
 let selected = null;
 let heatOn = false;
 let currentFloor = 'all';
@@ -84,6 +86,7 @@ async function load() {
     fetch(MODEL_URL).then((r) => { if (!r.ok) throw new Error('IFC 파일을 찾을 수 없어요'); return r.arrayBuffer(); }),
     fetch(DATA_URL).then((r) => r.json()).catch(() => ({})),
     fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}),
+    fetch(LOADING_URL).then((r) => r.json()).then((j) => { loading = { ...loading, ...j }; }).catch(() => {}),
   ]);
   rooms = data;
 
@@ -169,7 +172,7 @@ async function load() {
         const edge = new THREE.LineSegments(new THREE.EdgesGeometry(bg), new THREE.LineBasicMaterial({ color: 0x1b5fc1 }));
         edge.visible = false;
         obj.add(edge);
-        spaces.set(eid, { num, name, storeyId: stId, mesh: obj, edge });
+        spaces.set(eid, { num, name, storeyId: stId, mesh: obj, edge, area: floorArea(bg) });
         obj.add(makeLabel(num, name, bg));
       }
       parent.add(obj);
@@ -187,6 +190,20 @@ async function load() {
   let seenGuide = false;
   try { seenGuide = localStorage.getItem('guideSeen') === '1'; } catch {}
   if (!seenGuide) $('guide').hidden = false;
+}
+
+// floor area of an IfcSpace = summed area of its downward-facing triangles (m²)
+function floorArea(geo) {
+  const p = geo.attributes.position, idx = geo.index;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  let sum = 0;
+  for (let i = 0; i < idx.count; i += 3) {
+    a.fromBufferAttribute(p, idx.getX(i)); b.fromBufferAttribute(p, idx.getX(i + 1)); c.fromBufferAttribute(p, idx.getX(i + 2));
+    const n = b.clone().sub(a).cross(c.clone().sub(a));
+    const len = n.length();
+    if (len > 0 && n.y / len < -0.9) sum += len / 2;
+  }
+  return sum;
 }
 
 // room-number tag floating just above each IfcSpace
@@ -366,7 +383,7 @@ function selectSpace(eid) {
   if (d.zone && structure?.zones?.[d.zone]) {
     const artifactPart = document.createElement('div');
     artifactPart.append(...body.childNodes);
-    const structPart = structureSection(d.zone);
+    const structPart = structureSection(d.zone, s, d);
     structPart.hidden = true;
     const tabs = document.createElement('div');
     tabs.className = 'tabs';
@@ -381,44 +398,73 @@ function selectSpace(eid) {
       tabs.appendChild(t);
     };
     mkTab('유물 보관', artifactPart, true);
-    mkTab('구조 검토', structPart, false);
+    mkTab('적재 하중', structPart, false);
     body.append(tabs, artifactPart, structPart);
   }
   $('card').hidden = false;
   document.body.classList.add('card-open');
   shiftView();
 }
-// "구조 검토" block: max allowable floor load of this storage room by reinforcement ratio
-function structureSection(zoneKey) {
+// "적재 하중" block: the slab's max allowable load is the ceiling; how much of it the artifacts use, and what is left
+function structureSection(zoneKey, s, d) {
   const z = structure.zones[zoneKey];
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const fmt = (n, k = 1) => n.toLocaleString('ko-KR', { maximumFractionDigits: k, minimumFractionDigits: k });
+  const A = s.area;
+  const items = d.items || [];
+  const artKg = items.reduce((t, [n, c]) => t + c * (loading.unitKg[n] ?? loading.defaultKg), 0);
+  const rackT = (loading.rack_kPa * A) / 9.81;          // kN -> t
+  const usedT = rackT + artKg / 1000;
+  const main = items[0];
+  const mainKg = main ? (loading.unitKg[main[0]] ?? loading.defaultKg) : loading.defaultKg;
+
   const sec = el('div', 'struct');
-  sec.appendChild(el('h3', null, '바닥 최대 수용하중'));
-  const ai = z.rho_applied != null ? structure.rho.indexOf(z.rho_applied) : -1;
-  const head = el('div', 'struct-head');
-  if (ai >= 0) {
-    head.appendChild(el('div', 'sv', `${z.q_kPa[ai].toFixed(1)} kPa`));
-    head.appendChild(el('div', 'sl', `${z.q_tm2[ai].toFixed(2)} t/m² · 철근비 ρ=${z.rho_applied.toFixed(2)}% 적용`));
-  } else {
-    head.appendChild(el('div', 'sv warn', '철근비 상향 필요'));
-    head.appendChild(el('div', 'sl', `자중·활하중이 커서 기본 철근비(0.60%)로는 ${z.q_kPa[1].toFixed(1)} kPa`));
-  }
-  sec.appendChild(head);
-  const max = Math.max(...Object.values(structure.zones).flatMap((x) => x.q_kPa));
-  const bars = el('div', 'bars');
+  const gaugeBox = el('div', 'gauge-box');
+  const rhoRow = el('div', 'rho-row');
+  rhoRow.appendChild(el('span', 'rl', '슬래브 철근비 ρ'));
+  const chips = el('div', 'rho-chips');
+  rhoRow.appendChild(chips);
+  sec.append(gaugeBox, rhoRow);
+  sec.appendChild(el('div', 'note', `구역 ${zoneKey} · 수용하중: Robot 해석 · 면적: IFC 실 형상 · 유물 무게·선반 하중은 가정값`));
+
+  const draw = (i) => {
+    chips.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === i));
+    const q = z.q_kPa[i];
+    const capT = (q * A) / 9.81;
+    const ratio = capT > 0 ? usedT / capT : Infinity;
+    const state = ratio >= 1 ? 'over' : ratio >= 0.8 ? 'warn' : 'ok';
+    gaugeBox.replaceChildren();
+    const top = el('div', 'g-top');
+    top.appendChild(el('div', 'g-pct ' + state, capT > 0 ? `${Math.round(ratio * 100)}%` : '적재 불가'));
+    top.appendChild(el('div', 'g-cap', capT > 0 ? `최대 ${fmt(capT)} t 중 ${fmt(usedT)} t 사용` : `이 철근비로는 바닥이 하중을 받을 수 없어요`));
+    gaugeBox.appendChild(top);
+    const bar = el('div', 'g-bar');
+    const fill = el('i', state);
+    fill.style.width = `${Math.min(ratio, 1) * 100}%`;
+    bar.appendChild(fill);
+    gaugeBox.appendChild(bar);
+    const rows = el('div', 'g-rows');
+    const row = (k, v, cls) => { const r = el('div', 'g-row ' + (cls || '')); r.append(el('span', null, k), el('b', null, v)); rows.appendChild(r); };
+    row('바닥 최대 수용하중', `${fmt(q)} kPa × ${fmt(A, 0)} m²`);
+    row('선반·설비 하중', `${fmt(rackT)} t`);
+    row('유물 하중', `${fmt(artKg / 1000)} t`);
+    if (capT > usedT) {
+      const leftT = capT - usedT;
+      row('추가 적재 가능', `${fmt(leftT)} t${main ? ` ≈ ${main[0]} ${Math.floor((leftT * 1000) / mainKg).toLocaleString('ko-KR')}점` : ''}`, 'good');
+    } else {
+      row('초과 하중', `${fmt(usedT - capT)} t → 철근비를 올리거나 적재를 줄여야 해요`, 'bad');
+    }
+    gaugeBox.appendChild(rows);
+  };
+  const ai = z.rho_applied != null ? structure.rho.indexOf(z.rho_applied) : structure.rho.indexOf(0.6);
   structure.rho.forEach((r, i) => {
-    const row = el('div', 'bar-row' + (i === ai ? ' on' : ''));
-    row.appendChild(el('span', 'bl', `ρ ${r.toFixed(2)}%`));
-    const track = el('span', 'bt');
-    const fill = el('i');
-    fill.style.width = `${(z.q_kPa[i] / max) * 100}%`;
-    track.appendChild(fill);
-    row.appendChild(track);
-    row.appendChild(el('span', 'bv', z.q_kPa[i] > 0 ? `${z.q_kPa[i].toFixed(1)}` : '불가'));
-    bars.appendChild(row);
+    const b = el('button', null, `${r.toFixed(r < 1 ? 2 : 1)}%`);
+    b.type = 'button';
+    if (i === ai && z.rho_applied != null) b.title = '설계 적용 철근비';
+    b.addEventListener('click', () => draw(i));
+    chips.appendChild(b);
   });
-  sec.appendChild(bars);
-  sec.appendChild(el('div', 'note', `수장고 구역 ${zoneKey} (${z.name}) · Robot Structural Analysis 결과 · 단위 kPa`));
+  draw(ai >= 0 ? ai : 1);
   return sec;
 }
 
