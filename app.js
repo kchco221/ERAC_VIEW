@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import * as WebIFC from './vendor/web-ifc-api.js';
 import { createStore } from './store.js';
 
-const MODEL_URL = 'model/building.ifc';
+const MODEL_URL = 'model/building.glb.gz'; // made from the Revit IFC by tools/ifc_to_web.mjs
+const SPACE = 'space', CEILING = 'ceiling';
 const DATA_URL = 'data/rooms.json';
 const STRUCT_URL = 'data/structure.json';
 const LOADING_URL = 'data/loading.json';
 const ARTIFACTS_URL = 'data/artifacts.json';
 const params = new URLSearchParams(location.search);
 const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
-const ENV = { general: '일반수장고', dry: '저습 특수수장고' };
-const ENV_WHY = { general: '토기·석기·기와·도자기는 온습도가 안정된 일반수장고에 보관해요', dry: '금속·유리 유물은 녹과 부식을 막으려고 습도를 낮춘 수장고에 보관해요' };
+const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실' };
+const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요' };
 
 const $ = (id) => document.getElementById(id);
 const setMsg = (t) => { $('loadMsg').textContent = t; };
@@ -53,22 +53,7 @@ window.addEventListener('resize', resize);
 renderer.setAnimationLoop(() => { controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
-const M = {
-  wallExt: new THREE.MeshLambertMaterial({ color: 0xc9d1da }),
-  wallInt: new THREE.MeshLambertMaterial({ color: 0xe6eaef }),
-  slab: new THREE.MeshLambertMaterial({ color: 0xf2efe8 }),
-  roof: new THREE.MeshLambertMaterial({ color: 0xaeb8c3 }),
-  other: new THREE.MeshLambertMaterial({ color: 0xd5dbe2 }),
-};
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
-
-// IFC strings such as \X2\C77CBC18\X0\ -> Korean text
-function decodeIfc(s) {
-  if (typeof s !== 'string') return s ?? '';
-  return s.replace(/\\X2\\([0-9A-F]+)\\X0\\/gi, (_, hex) =>
-    hex.match(/.{4}/g).map((h) => String.fromCharCode(parseInt(h, 16))).join(''));
-}
-const val = (v) => (v && typeof v === 'object' && 'value' in v ? v.value : v);
 
 // ---------- state ----------
 const storeys = [];             // {id, name, elevation, group}
@@ -90,14 +75,41 @@ const flashes = new Map();        // eid -> start time, green pulse after a depo
 const mine = (() => { try { return JSON.parse(localStorage.getItem('eracMine')) || {}; } catch { return {}; } })(); // code -> room stored from this phone
 
 // ---------- load ----------
-async function load() {
-  const ifc = new WebIFC.IfcAPI();
-  ifc.SetWasmPath(new URL('./vendor/', location.href).href, true);
-  await ifc.Init();
+// The IFC is converted ahead of time (tools/ifc_to_web.mjs): geometry merged per storey, one node per IfcSpace
+// with its room number, name and floor area. That keeps the download ~6 MB instead of 79 MB.
+async function fetchModel() {
+  const r = await fetch(MODEL_URL);
+  if (!r.ok) throw new Error('3D 모델 파일을 찾을 수 없어요');
+  const total = Number(r.headers.get('content-length')) || 0;
+  let got = 0;
+  const counted = r.body.pipeThrough(new TransformStream({ transform(chunk, c) {
+    got += chunk.byteLength;
+    setMsg(`BIM 모델 내려받는 중… ${total ? Math.min(99, Math.round((got / total) * 100)) + '%' : (got / 1e6).toFixed(1) + ' MB'}`);
+    c.enqueue(chunk);
+  } }));
+  // GitHub Pages may already unzip it in transit (content-encoding); otherwise unzip here
+  const enc = r.headers.get('content-encoding');
+  const stream = enc && enc.includes('gzip') ? counted : counted.pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).arrayBuffer();
+}
 
-  setMsg('BIM 모델(IFC) 내려받는 중…');
+function parseGlb(buf) {
+  const dv = new DataView(buf);
+  const jsonLen = dv.getUint32(12, true);
+  const gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jsonLen)));
+  const binStart = 20 + jsonLen + 8;
+  const acc = (i) => {
+    const a = gltf.accessors[i], v = gltf.bufferViews[a.bufferView];
+    const T = a.componentType === 5125 ? Uint32Array : Float32Array;
+    const n = a.count * (a.type === 'VEC3' ? 3 : 1);
+    return new T(buf, binStart + (v.byteOffset || 0), n);
+  };
+  return { gltf, acc };
+}
+
+async function load() {
   const [buf, data] = await Promise.all([
-    fetch(MODEL_URL).then((r) => { if (!r.ok) throw new Error('IFC 파일을 찾을 수 없어요'); return r.arrayBuffer(); }),
+    fetchModel(),
     fetch(DATA_URL).then((r) => r.json()).catch(() => ({})),
     fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}),
     fetch(LOADING_URL).then((r) => r.json()).then((j) => { loading = { ...loading, ...j }; }).catch(() => {}),
@@ -106,102 +118,49 @@ async function load() {
   rooms = data;
 
   setMsg('3D 형상 만드는 중…');
-  const model = ifc.OpenModel(new Uint8Array(buf), { COORDINATE_TO_ORIGIN: true });
-
-  // storeys
-  for (const id of ids(ifc.GetLineIDsWithType(model, WebIFC.IFCBUILDINGSTOREY))) {
-    const s = ifc.GetLine(model, id);
-    storeys.push({ id, name: decodeIfc(val(s.Name)) || `층 ${storeys.length + 1}`, elevation: Number(val(s.Elevation)) || 0, group: new THREE.Group() });
-  }
-  storeys.sort((a, b) => a.elevation - b.elevation);
-  const storeyIds = new Set(storeys.map((s) => s.id));
-
-  // element -> storey (contained elements + aggregated spaces)
-  for (const id of ids(ifc.GetLineIDsWithType(model, WebIFC.IFCRELCONTAINEDINSPATIALSTRUCTURE))) {
-    const r = ifc.GetLine(model, id);
-    const st = val(r.RelatingStructure);
-    if (!storeyIds.has(st)) continue;
-    for (const e of r.RelatedElements || []) elementStorey.set(val(e), st);
-  }
-  for (const id of ids(ifc.GetLineIDsWithType(model, WebIFC.IFCRELAGGREGATES))) {
-    const r = ifc.GetLine(model, id);
-    const parent = val(r.RelatingObject);
-    if (!storeyIds.has(parent)) continue;
-    for (const e of r.RelatedObjects || []) elementStorey.set(val(e), parent);
-  }
+  const { gltf, acc } = parseGlb(buf);
+  const mats = gltf.materials.map((m) => {
+    const [r, g, b, a] = m.pbrMetallicRoughness.baseColorFactor;
+    return new THREE.MeshLambertMaterial({ color: new THREE.Color(r, g, b), transparent: a < 0.99, opacity: a, depthWrite: a >= 0.99, side: THREE.DoubleSide });
+  });
   const root = new THREE.Group();
-  for (const s of storeys) root.add(s.group);
-  const loose = new THREE.Group();
-  root.add(loose);
+  modelRoot = root;
   scene.add(root);
-
-  const spaceType = WebIFC.IFCSPACE;
-  const seen = new Set();
-  const addMesh = (mesh) => {
-    const eid = mesh.expressID;
-    if (seen.has(eid)) return;
-    seen.add(eid);
-    const type = ifc.GetLineType(model, eid);
-    const geos = [];
-    const pg = mesh.geometries;
-    for (let i = 0; i < pg.size(); i++) {
-      const p = pg.get(i);
-      const g = ifc.GetGeometry(model, p.geometryExpressID);
-      const v = ifc.GetVertexArray(g.GetVertexData(), g.GetVertexDataSize());
-      const idx = ifc.GetIndexArray(g.GetIndexData(), g.GetIndexDataSize());
-      const pos = new Float32Array(v.length / 2), nor = new Float32Array(v.length / 2);
-      for (let k = 0, j = 0; k < v.length; k += 6, j += 3) {
-        pos[j] = v[k]; pos[j + 1] = v[k + 1]; pos[j + 2] = v[k + 2];
-        nor[j] = v[k + 3]; nor[j + 1] = v[k + 4]; nor[j + 2] = v[k + 5];
-      }
+  for (const ni of gltf.scenes[0].nodes) {
+    const sn = gltf.nodes[ni];
+    const st = { id: sn.extras.storey, name: sn.extras.name, elevation: sn.extras.storey, group: new THREE.Group() };
+    storeys.push(st);
+    root.add(st.group);
+    for (const ci of sn.children || []) {
+      const node = gltf.nodes[ci];
+      const prim = gltf.meshes[node.mesh].primitives[0];
       const bg = new THREE.BufferGeometry();
-      bg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      bg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-      bg.setIndex(new THREE.BufferAttribute(idx, 1));
-      bg.applyMatrix4(new THREE.Matrix4().fromArray(p.flatTransformation));
-      geos.push({ bg, color: p.color });
-      g.delete();
-    }
-    const stId = elementStorey.get(eid);
-    const parent = storeys.find((s) => s.id === stId)?.group || loose;
-    for (const { bg, color } of geos) {
-      let mat;
-      if (type === spaceType) mat = spaceIdle();
-      else if (type === WebIFC.IFCWALL || type === WebIFC.IFCWALLSTANDARDCASE) {
-        const line = ifc.GetLine(model, eid);
-        mat = /외벽|ext/i.test(decodeIfc(val(line.Name))) ? M.wallExt : M.wallInt;
-      } else if (type === WebIFC.IFCSLAB) mat = M.slab;
-      else if (type === WebIFC.IFCROOF) mat = M.roof;
-      else if (type === WebIFC.IFCWINDOW) mat = new THREE.MeshLambertMaterial({ color: 0x9fb8d0, transparent: true, opacity: 0.6 });
-      else mat = color && color.w < 1
-        ? new THREE.MeshLambertMaterial({ color: new THREE.Color(color.x, color.y, color.z), transparent: true, opacity: color.w })
-        : M.other;
-      const obj = new THREE.Mesh(bg, mat);
-      obj.userData.eid = eid;
-      obj.userData.type = type;
-      if (type === spaceType) {
-        const line = ifc.GetLine(model, eid);
-        const num = decodeIfc(val(line.Name));
-        const name = decodeIfc(val(line.LongName)) || num;
+      bg.setAttribute('position', new THREE.BufferAttribute(acc(prim.attributes.POSITION), 3));
+      bg.setAttribute('normal', new THREE.BufferAttribute(acc(prim.attributes.NORMAL), 3));
+      bg.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
+      const x = node.extras || {};
+      if (x.space) {
+        const obj = new THREE.Mesh(bg, spaceIdle());
+        obj.userData = { eid: ci, type: SPACE };
         obj.renderOrder = 2;
-        const edge = new THREE.LineSegments(new THREE.EdgesGeometry(bg), new THREE.LineBasicMaterial({ color: 0x1b5fc1 }));
+        const edge = new THREE.LineSegments(new THREE.EdgesGeometry(bg, 30), new THREE.LineBasicMaterial({ color: 0x1b5fc1 }));
         edge.visible = false;
         obj.add(edge);
-        spaces.set(eid, { num, name, storeyId: stId, mesh: obj, edge, area: floorArea(bg) });
-        obj.add(makeLabel(num, name, bg));
+        spaces.set(ci, { num: x.num, name: x.name, storeyId: st.id, mesh: obj, edge, area: x.area });
+        if (rooms[x.num]?.storage) obj.add(makeLabel(x.name, bg)); // tags only on the artifact rooms, so the floor stays readable
+        st.group.add(obj);
+      } else {
+        const obj = new THREE.Mesh(bg, mats[prim.material]);
+        obj.userData = { type: x.kind };
+        st.group.add(obj);
       }
-      parent.add(obj);
     }
-  };
-  ifc.StreamAllMeshes(model, addMesh);
-  ifc.StreamAllMeshesWithTypes(model, [spaceType], addMesh);
+  }
+  storeys.sort((a, b) => a.id - b.id);
 
-  // web-ifc already returns Y-up. On the presenter screen, pull the floors apart so every vault is visible.
   if (SCREEN) explode(root);
   fitCamera(root);
   buildFloorButtons();
-  ifc.CloseModel(model);
-
   setMsg('참여 현황 연결 중…');
   store = await createStore({ live: SCREEN, onChange: onLive });
   liveTag();
@@ -225,6 +184,11 @@ function explode(root) {
   exploded = true;
 }
 
+// "2F-202-01" -> "202-01": the storey is already shown by the floor buttons
+const shortNum = (num) => String(num).replace(/^[^-]+-(?=.*-)/, '');
+// room name for buttons/toasts; add the number only when two rooms share a name
+const roomLabel = (s) => ([...spaces.values()].filter((x) => x.name === s.name).length > 1 ? `${s.name} ${shortNum(s.num)}` : s.name);
+
 // floor area of an IfcSpace = summed area of its downward-facing triangles (m²)
 function floorArea(geo) {
   const p = geo.attributes.position, idx = geo.index;
@@ -240,12 +204,11 @@ function floorArea(geo) {
 }
 
 // room-number tag floating just above each IfcSpace
-function makeLabel(num, name, geo) {
+function makeLabel(text, geo) {
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
   const font = '700 44px -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
   ctx.font = font;
-  const text = window.innerWidth < 820 ? num : `${num} ${name}`;
   c.width = Math.ceil(ctx.measureText(text).width) + 40; c.height = 72;
   ctx.font = font;
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
@@ -264,17 +227,15 @@ function makeLabel(num, name, geo) {
   return sp;
 }
 
-function* ids(vec) { for (let i = 0; i < vec.size(); i++) yield vec.get(i); }
 
-function fitCamera(obj) {
-  const box = new THREE.Box3().setFromObject(obj);
+function fitCamera(obj, box = new THREE.Box3().setFromObject(obj), dir = new THREE.Vector3(1, 0.9, 1.15), tight = 1) {
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  const r = size.length() / 2;
+  const r = (size.length() / 2) * tight;
   const vHalf = (camera.fov * Math.PI) / 360;
   const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
   const dist = (r / Math.tan(Math.min(vHalf, hHalf))) * 1.12;
-  camera.position.copy(center).add(new THREE.Vector3(1, 0.9, 1.15).normalize().multiplyScalar(dist));
+  camera.position.copy(center).add(dir.clone().normalize().multiplyScalar(dist));
   camera.near = dist / 100; camera.far = dist * 10; camera.updateProjectionMatrix();
   controls.target.copy(center);
   controls.minDistance = r * 0.3;
@@ -296,8 +257,18 @@ function buildFloorButtons() {
   showFloor('all');
 }
 
+// look down on one floor: frame its rooms from a steeper angle
+function frameFloor(key) {
+  if (key === 'all') return fitCamera(modelRoot);
+  const box = new THREE.Box3();
+  for (const s of spaces.values()) if (String(s.storeyId) === key) { s.mesh.geometry.computeBoundingBox(); box.union(s.mesh.geometry.boundingBox.clone().applyMatrix4(s.mesh.matrixWorld)); }
+  if (!box.isEmpty()) fitCamera(null, box, new THREE.Vector3(0.55, 1.5, 0.8), 0.8);
+}
+let modelRoot = null;
 function showFloor(key) {
+  const changed = key !== currentFloor;
   currentFloor = key;
+  if (changed && modelRoot) { modelRoot.updateMatrixWorld(true); frameFloor(key); }
   const idx = storeys.findIndex((s) => String(s.id) === key);
   storeys.forEach((s, i) => {
     s.group.visible = key === 'all' || i <= idx;
@@ -305,14 +276,14 @@ function showFloor(key) {
     s.group.traverse((o) => {
       if (o.isSprite) { o.visible = key !== 'all' || exploded; return; }
       if (!o.isMesh) return;
-      if (o.userData.type === WebIFC.IFCROOF) o.visible = key === 'all' && !exploded;
-      if (key !== 'all' && i < idx && o.userData.type === WebIFC.IFCSPACE) o.visible = false;
-      else if (o.userData.type === WebIFC.IFCSPACE) o.visible = true;
+      if (o.userData.type === CEILING) o.visible = key === 'all' && !exploded;
+      if (key !== 'all' && i < idx && o.userData.type === SPACE) o.visible = false;
+      else if (o.userData.type === SPACE) o.visible = true;
     });
   });
   document.querySelectorAll('#floors button').forEach((b) => b.classList.toggle('on', b.dataset.key === key));
   const s = storeys[idx];
-  if (!SCREEN) $('subtitle').textContent = s ? `${s.name} · ${heatOn ? '유물 보관량' : '실을 터치해 보세요'}` : 'BIM 기반 3D 건물 지도';
+  if (!SCREEN) $('subtitle').textContent = s ? `${s.name} · ${heatOn ? '보관실별 수장 현황' : '실을 터치해 보세요'}` : 'BIM 기반 3D 건물 지도';
   if (selected && !isSpaceVisible(selected)) closeCard();
 }
 
@@ -332,7 +303,9 @@ const isStorage = (num) => !!rooms[num]?.storage;
 function ratio(num) {
   const d = rooms[num], n = roomCount(num);
   if (!n) return null;
-  return d?.capacity ? Math.min(n / d.capacity, 1) : 1;
+  if (d?.capacity) return Math.min(n / d.capacity, 1);
+  const most = Math.max(...Object.keys(rooms).map(roomCount)); // no capacity given: compare with the fullest room
+  return most ? n / most : 0;
 }
 function paintSpaces() {
   for (const [eid, s] of spaces) {
@@ -357,9 +330,10 @@ function paintSpaces() {
 $('heatBtn').addEventListener('click', () => {
   heatOn = !heatOn;
   $('heatBtn').setAttribute('aria-pressed', String(heatOn));
-  $('heatLabel').textContent = heatOn ? '보관량 끄기' : '유물 보관량 보기';
+  $('heatLabel').textContent = heatOn ? '현황 끄기' : '보관 현황';
   $('legend').hidden = !heatOn;
-  if (heatOn && currentFloor === 'all' && storeys.length) showFloor(String(storeys[0].id));
+  const firstStore = storageSpaces()[0]?.[1];
+  if (heatOn && currentFloor === 'all' && firstStore) showFloor(String(firstStore.storeyId));
   else showFloor(currentFloor);
   paintSpaces();
 });
@@ -379,7 +353,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   ray.setFromCamera(p, camera);
   // first visible thing under the finger; a room only counts if nothing (roof, wall) is in front of it
   const hit = ray.intersectObjects(scene.children, true).find((h) => h.object.isMesh && isVisible(h.object));
-  const eid = hit && hit.object.userData.type === WebIFC.IFCSPACE ? hit.object.userData.eid : null;
+  const eid = hit && hit.object.userData.type === SPACE ? hit.object.userData.eid : null;
   if (picking) {
     if (eid && isStorage(spaces.get(eid).num)) openConfirm(eid);
     else if (eid) toast('수장고가 아닌 실이에요. 색이 칠해진 수장고를 골라주세요');
@@ -400,14 +374,14 @@ function selectSpace(eid) {
   const d = { ...base, count: roomCount(s.num) };
   $('cTag').textContent = isStorage(s.num) ? `수장고 · ${ENV[base.env] || ''}` : '선택한 실 · IfcSpace';
   $('cNote').textContent = '※ 프로토타입 · 기존 유물 수치는 가상 값입니다';
-  $('cName').textContent = `${s.num} ${s.name}`;
-  $('cFloor').textContent = st ? `${st.name} · IFC 실 번호 ${s.num}` : `IFC 실 번호 ${s.num}`;
+  $('cName').textContent = s.name;
+  $('cFloor').textContent = `${st ? st.name + ' · ' : ''}IFC 실 번호 ${s.num} · ${s.area.toFixed(1)} m²`;
   const body = $('cBody');
   body.replaceChildren();
   if (!d.count) {
     const p = document.createElement('div');
     p.className = 'empty';
-    p.textContent = '이 실에는 보관 중인 유물이 없어요.';
+    p.textContent = isStorage(s.num) ? '아직 이 보관실에 수장된 유물이 없어요. 유물 카드를 스캔해 넣어보세요!' : '유물 보관실이 아닌 실이에요.';
     body.appendChild(p);
   } else {
     const grid = document.createElement('div');
@@ -419,7 +393,7 @@ function selectSpace(eid) {
       b.append(l, v); grid.appendChild(b);
     };
     box('보관 유물', `${d.count.toLocaleString('ko-KR')}점`, 'n');
-    box('수장률', d.capacity ? `${Math.round((d.count / d.capacity) * 100)}%` : '-', 'n');
+    if (d.capacity) box('수장률', `${Math.round((d.count / d.capacity) * 100)}%`, 'n');
     if (isStorage(s.num)) box('오늘 청중이 수장', `${(lv?.count || 0).toLocaleString('ko-KR')}점`, 'n');
     if (d.temp != null) box('온도', `${d.temp} °C`, 'v');
     if (d.humidity != null) box('습도', `${d.humidity} %`, 'v');
@@ -659,7 +633,7 @@ function openArtifact(a) {
   const nodes = [head, envBox];
   if (mine[a.code]) {
     const sp = [...spaces.values()].find((x) => x.num === mine[a.code]);
-    nodes.push(el('div', 'env warn', `이미 ${mine[a.code]} ${sp?.name || ''}에 수장한 유물이에요`));
+    nodes.push(el('div', 'env warn', `이미 ${sp ? roomLabel(sp) : mine[a.code]}에 수장한 유물이에요`));
     const again = el('button', 'btn', '다른 카드 스캔'); again.type = 'button'; again.addEventListener('click', openScan);
     nodes.push(again);
   } else {
@@ -682,7 +656,7 @@ function startPick(a) {
   row.replaceChildren();
   const list = storageSpaces();
   for (const [eid, s] of list) {
-    const b = el('button', rooms[s.num].env === a.env ? 'rec' : '', `${s.num} ${s.name}${rooms[s.num].env === a.env ? ' · 추천' : ''}`);
+    const b = el('button', rooms[s.num].env === a.env ? 'rec' : '', `${roomLabel(s)}${rooms[s.num].env === a.env ? ' · 추천' : ''}`);
     b.type = 'button';
     b.addEventListener('click', () => openConfirm(eid));
     row.appendChild(b);
@@ -711,7 +685,7 @@ function openConfirm(eid) {
   paintSpaces();
   const d = rooms[s.num];
   $('cTag').textContent = '수장 확인';
-  $('cName').textContent = `${s.num} ${s.name}`;
+  $('cName').textContent = `${roomLabel(s)}`;
   $('cFloor').textContent = `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${ENV[d.env] || ''} · 지금 ${roomCount(s.num).toLocaleString('ko-KR')}점 보관 중`;
   const body = $('cBody');
   body.replaceChildren();
@@ -763,7 +737,7 @@ function openConfirm(eid) {
     endPick();
     flashes.set(eid, performance.now());
     selectSpace(eid);
-    toast(`✅ ${a.name} → ${s.num} ${s.name} 수장 완료!`);
+    toast(`✅ ${a.name} → ${roomLabel(s)} 수장 완료!`);
   });
   const btns = el('div', 'btn-row'); btns.append(back, ok);
   body.appendChild(btns);
@@ -841,7 +815,7 @@ function drawBoard(prev) {
     const n = live.rooms[s.num]?.count || 0;
     const L = roomLoad(s.num, s.area);
     const r = el('div', 'row' + (n > (prev.rooms[s.num]?.count || 0) ? ' flash' : ''));
-    const left = el('span', null, `${s.num} ${s.name}`);
+    const left = el('span', null, `${roomLabel(s)}`);
     if (L) left.appendChild(el('small', null, ` · 하중 ${((L.usedT / L.capT) * 100).toFixed(1)}%`));
     r.append(left, el('b', null, `+${n}`));
     b.appendChild(r);

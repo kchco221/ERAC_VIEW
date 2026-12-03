@@ -1,17 +1,113 @@
 {
- "_설명": "청중에게 나눠줄 유물 카드 목록(프로토타입 후보). code = 카드 QR에 들어가는 값. weightKg = 포장 포함 가정 무게. env = 권장 보관 환경(general: 일반수장고, dry: 저습 특수수장고). photo = images/ 폴더의 사진 파일(없으면 그림 아이콘).",
+ "_설명": "청중에게 나눠줄 유물 카드(프로토타입). code = 카드 QR 값. weightKg = 포장 포함 가정 무게. env = 보관할 보관실 분류(bone 뼈보관실, inorganic 무기물 보관실). photo = 사진 파일 경로(없으면 아이콘).",
  "items": [
-  { "code": "A01", "name": "빗살무늬토기", "era": "신석기시대", "material": "토기", "weightKg": 4,   "env": "general", "icon": "🏺" },
-  { "code": "A02", "name": "민무늬토기",   "era": "청동기시대", "material": "토기", "weightKg": 3,   "env": "general", "icon": "🏺" },
-  { "code": "A03", "name": "간돌검",       "era": "청동기시대", "material": "석기", "weightKg": 2,   "env": "general", "icon": "🗡️" },
-  { "code": "A04", "name": "반달돌칼",     "era": "청동기시대", "material": "석기", "weightKg": 1,   "env": "general", "icon": "🪨" },
-  { "code": "A05", "name": "청동거울",     "era": "초기철기시대", "material": "금속", "weightKg": 1.5, "env": "dry", "icon": "🪞" },
-  { "code": "A06", "name": "세형동검",     "era": "초기철기시대", "material": "금속", "weightKg": 1.5, "env": "dry", "icon": "🗡️" },
-  { "code": "A07", "name": "철제 갑옷 조각", "era": "삼국시대", "material": "금속", "weightKg": 6, "env": "dry", "icon": "🛡️" },
-  { "code": "A08", "name": "금제 귀걸이",   "era": "삼국시대", "material": "금속", "weightKg": 0.3, "env": "dry", "icon": "💍" },
-  { "code": "A09", "name": "유리구슬 목걸이", "era": "삼국시대", "material": "유리", "weightKg": 0.5, "env": "dry", "icon": "📿" },
-  { "code": "A10", "name": "연꽃무늬 수막새", "era": "통일신라시대", "material": "기와", "weightKg": 5, "env": "general", "icon": "🌸" },
-  { "code": "A11", "name": "청자 대접",     "era": "고려시대", "material": "도자기", "weightKg": 2, "env": "general", "icon": "🍵" },
-  { "code": "A12", "name": "분청사기 병",   "era": "조선시대", "material": "도자기", "weightKg": 3, "env": "general", "icon": "🍶" }
+  {
+   "code": "A01",
+   "name": "빗살무늬토기",
+   "era": "신석기시대",
+   "material": "토기",
+   "weightKg": 4,
+   "env": "inorganic",
+   "icon": "🏺"
+  },
+  {
+   "code": "A02",
+   "name": "민무늬토기",
+   "era": "청동기시대",
+   "material": "토기",
+   "weightKg": 3,
+   "env": "inorganic",
+   "icon": "🏺"
+  },
+  {
+   "code": "A03",
+   "name": "간돌검",
+   "era": "청동기시대",
+   "material": "석기",
+   "weightKg": 2,
+   "env": "inorganic",
+   "icon": "🗡️"
+  },
+  {
+   "code": "A04",
+   "name": "청동거울",
+   "era": "초기철기시대",
+   "material": "청동",
+   "weightKg": 1.5,
+   "env": "inorganic",
+   "icon": "🪞"
+  },
+  {
+   "code": "A05",
+   "name": "세형동검",
+   "era": "초기철기시대",
+   "material": "청동",
+   "weightKg": 1.5,
+   "env": "inorganic",
+   "icon": "🗡️"
+  },
+  {
+   "code": "A06",
+   "name": "철제 갑옷 조각",
+   "era": "삼국시대",
+   "material": "철",
+   "weightKg": 6,
+   "env": "inorganic",
+   "icon": "🛡️"
+  },
+  {
+   "code": "A07",
+   "name": "유리구슬 목걸이",
+   "era": "삼국시대",
+   "material": "유리",
+   "weightKg": 0.5,
+   "env": "inorganic",
+   "icon": "📿"
+  },
+  {
+   "code": "A08",
+   "name": "연꽃무늬 수막새",
+   "era": "통일신라시대",
+   "material": "기와",
+   "weightKg": 5,
+   "env": "inorganic",
+   "icon": "🌸"
+  },
+  {
+   "code": "A09",
+   "name": "말 머리뼈",
+   "era": "삼국시대",
+   "material": "동물뼈",
+   "weightKg": 8,
+   "env": "bone",
+   "icon": "🐴"
+  },
+  {
+   "code": "A10",
+   "name": "물고기 뼈",
+   "era": "신석기시대(조개더미)",
+   "material": "동물뼈",
+   "weightKg": 1,
+   "env": "bone",
+   "icon": "🐟"
+  },
+  {
+   "code": "A11",
+   "name": "사람 넓적다리뼈",
+   "era": "삼국시대",
+   "material": "인골",
+   "weightKg": 2,
+   "env": "bone",
+   "icon": "🦴"
+  },
+  {
+   "code": "A12",
+   "name": "사슴뿔 도구",
+   "era": "신석기시대",
+   "material": "뿔·뼈",
+   "weightKg": 1,
+   "env": "bone",
+   "icon": "🦌"
+  }
  ]
 }

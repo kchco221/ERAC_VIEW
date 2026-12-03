@@ -17,19 +17,22 @@
 ## 파일 구조
 | 경로 | 내용 |
 | --- | --- |
-| `model/building.ifc` | 보여줄 BIM 모델. **지금은 샘플 건물**이며, 실제 모델로 같은 이름으로 바꾸면 됩니다 |
-| `data/rooms.json` | 실 번호(IfcSpace Name)를 키로 한 유물 정보 (가상 값). `zone`은 하중 분석의 수장고 구역 라벨 |
+| `model/building.glb.gz`, `model/spaces.json` | 건축 IFC(`01_ERAC_BA.ifc`)를 휴대폰용으로 변환한 3D 모델과 실 목록 (`tools/ifc_to_web.mjs`) |
+| `data/rooms.json` | 실 번호(IfcSpace Name, 예: `2F-202-01`)를 키로 한 보관실 정보. `storage`, `env`, `zone`(하중 구역) |
 | `data/loading.json` | 유물 종류별 평균 무게(kg), 선반·설비 하중(kPa) — 가정값 |
 | `data/structure.json` | Robot Structural Analysis 하중 분석 결과: 수장고 구역별 철근비(ρ)에 따른 바닥 최대 수용하중 |
 | `app.js`, `index.html`, `style.css` | 뷰어 |
-| `vendor/` | three.js, web-ifc (설치 없이 동작하도록 포함) |
-| `tools/make_sample_ifc.py` | 샘플 IFC 생성 스크립트 (IfcOpenShell) |
+| `vendor/` | three.js, jsQR, qrcode-generator (설치 없이 동작하도록 포함) |
+| `tools/ifc_to_web.mjs` | IFC → 웹 모델 변환 스크립트 (web-ifc) |
+| `tools/make_sample_ifc.py` | 초기 샘플 IFC 생성 스크립트 (지금은 안 씀) |
 
-## 실제 Revit 모델로 바꾸는 법
-1. Revit에서 실(Room)에 실 번호·실명을 입력합니다.
-2. 파일 → 내보내기 → IFC. 설정에서 **실(Room) 내보내기**를 켜고, 휴대폰 속도를 위해 가구·세부 부재는 빼고 내보냅니다.
-3. 파일 이름을 `building.ifc`로 바꿔 `model/`에 덮어씁니다.
-4. `data/rooms.json`의 키를 모델의 실 번호와 똑같이 맞춥니다.
+## 모델 바꾸는 법 (수정된 IFC를 받았을 때)
+79 MB IFC를 그대로 올리면 휴대폰에서 받기·보기가 너무 무거워서, 형상을 층·색상별로 합치고 실(IfcSpace)마다 번호·이름·바닥면적을 붙인 경량 모델(약 6 MB)로 변환해 씁니다. 부재 하나가 삼각형 4,000개를 넘는 스캔 모델(뼈·두개골 등)은 같은 자리의 상자로 단순화합니다.
+```
+npm i web-ifc@0.0.81
+node tools/ifc_to_web.mjs 01_ERAC_BA.ifc model
+```
+Revit 내보내기: IFC4 Reference View, 실(Room) 3D 내보내기 켜기. 실이 닫혀 있지 않거나 배치되지 않으면 형상 없이 나와 웹에서 빠집니다.
 
 ## 로컬 실행
 ```
@@ -39,7 +42,7 @@ python3 -m http.server 8000
 
 ## 사용한 오픈소스
 - [three.js](https://github.com/mrdoob/three.js) (MIT)
-- [web-ifc](https://github.com/ThatOpen/engine_web-ifc) (MPL-2.0)
+- [web-ifc](https://github.com/ThatOpen/engine_web-ifc) (MPL-2.0) — 변환 스크립트에서 사용
 
 ## 청중 참여: 유물 카드 → 수장고에 수장
 
