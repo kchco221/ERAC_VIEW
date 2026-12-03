@@ -124,7 +124,7 @@ body.screen .top p{font-size:15px}
   body.card-open .actions{opacity:1;pointer-events:auto}
   .sheet{left:auto;right:16px;bottom:16px;width:380px;border-radius:18px}
   .pick-bar{left:50%;right:auto;transform:translateX(-50%);width:560px}
-  .floors{right:auto;left:16px;top:170px}
+  .floors{right:auto;left:16px;top:120px}
   .legend{left:16px;top:auto;bottom:24px}
 }
 @media (max-width:819px){body.card-open .legend{display:none}}
@@ -155,12 +155,7 @@ body.screen .top p{font-size:15px}
 .board small{font-size:12px;color:var(--quiet)}
 body.screen .live,body.screen .floors{display:none}
 
-.mode-seg{pointer-events:auto;display:inline-flex;margin-top:8px;background:var(--panel);border-radius:12px;padding:3px;box-shadow:0 2px 8px #0002}
-.mode-seg button{border:0;background:none;font:inherit;font-size:13px;font-weight:700;padding:7px 12px;border-radius:9px;color:var(--quiet)}
-.mode-seg button.on{background:var(--ink);color:#fff}
-.mode-seg #structBtn.on{background:#b5452f}
 .top .live{display:block;width:max-content}
-body.screen .mode-seg{display:none}
 .struct-legend{top:auto;bottom:calc(84px + env(safe-area-inset-bottom))}
 .struct-legend .sl{display:flex;align-items:center;gap:4px;margin-top:6px;color:var(--quiet)}
 .struct-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:6px}

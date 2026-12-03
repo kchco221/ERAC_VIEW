@@ -108,12 +108,13 @@ function parseGlb(buf) {
 }
 
 async function load() {
-  const [buf, data] = await Promise.all([
+  const [buf, data, , , , structBuf] = await Promise.all([
     fetchModel(),
     fetch(DATA_URL).then((r) => r.json()).catch(() => ({})),
     fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}),
     fetch(LOADING_URL).then((r) => r.json()).then((j) => { loading = { ...loading, ...j }; }).catch(() => {}),
     fetch(ARTIFACTS_URL).then((r) => r.json()).then((j) => { artifacts = j.items || []; }).catch(() => {}),
+    fetchModel(STRUCT_MODEL_URL, () => {}).catch((e) => { console.warn('structure model', e); return null; }),
   ]);
   rooms = data;
 
@@ -129,8 +130,7 @@ async function load() {
   for (const ni of gltf.scenes[0].nodes) {
     const sn = gltf.nodes[ni];
     const st = { id: sn.extras.storey, name: sn.extras.name, elevation: sn.extras.y ?? sn.extras.storey, group: new THREE.Group(), arch: new THREE.Group(), struct: new THREE.Group() };
-    st.struct.visible = false;
-    st.group.add(st.arch, st.struct);
+        st.group.add(st.arch, st.struct);
     storeys.push(st);
     root.add(st.group);
     for (const ci of sn.children || []) {
@@ -159,6 +159,7 @@ async function load() {
     }
   }
   storeys.sort((a, b) => a.id - b.id);
+  if (structBuf) addStructure(structBuf);
 
   if (SCREEN) explode(root);
   fitCamera(root);
@@ -187,20 +188,16 @@ function explode(root) {
 }
 
 // ---------- structure model (02_ERAC_BS.ifc, converted the same way) ----------
-// loaded only when someone taps 구조, then shown in place of the architecture elements
+// one combined building: the structural frame sits inside the architecture, same origin and storeys
 const STRUCT_MODEL_URL = 'model/structure.glb.gz';
-$('archBtn').addEventListener('click', () => setStructure(false));
-$('structBtn').addEventListener('click', () => setStructure(true));
 const STRUCT_COLORS = { column: 0xd9534f, beam: 0xf0a03c, slab: 0xc5ccd4, wall: 0x8c99a6, stair: 0xb0a48f };
-let structOn = false, structLoaded = null;
-async function loadStructure() {
-  const buf = await fetchModel(STRUCT_MODEL_URL, (t) => { $('structBtn').textContent = t.replace('BIM 모델 내려받는 중… ', '구조 '); });
+function addStructure(buf) {
   const { gltf, acc } = parseGlb(buf);
   const mats = {};
-  const matFor = (kind) => mats[kind] ||= new THREE.MeshLambertMaterial({ color: STRUCT_COLORS[kind] ?? 0xa7b0ba, transparent: kind === 'slab', opacity: kind === 'slab' ? 0.7 : 1 });
+  // polygonOffset: where a structural face lies exactly on an architectural one, the architecture wins (no flicker)
+  const matFor = (kind) => mats[kind] ||= new THREE.MeshLambertMaterial({ color: STRUCT_COLORS[kind] ?? 0xa7b0ba, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   for (const ni of gltf.scenes[0].nodes) {
     const sn = gltf.nodes[ni];
-    // same levels as the architecture model: match by height, falling back to order
     const target = storeys.reduce((b, s) => (Math.abs(s.elevation - sn.extras.y) < Math.abs(b.elevation - sn.extras.y) ? s : b), storeys[0]);
     for (const ci of sn.children || []) {
       const node = gltf.nodes[ci];
@@ -214,28 +211,6 @@ async function loadStructure() {
       target.struct.add(obj);
     }
   }
-}
-// structure view shows one storey at a time (or all); the architecture elements give way to it
-function applyStructure() {
-  const idx = storeys.findIndex((s) => String(s.id) === currentFloor);
-  storeys.forEach((s, i) => {
-    s.arch.visible = !structOn;
-    s.struct.visible = structOn && (currentFloor === 'all' || i === idx);
-  });
-}
-async function setStructure(on) {
-  if (on === structOn) return;
-  const btn = $('structBtn');
-  structOn = on;
-  btn.classList.toggle('on', structOn);
-  $('archBtn').classList.toggle('on', !structOn);
-  if (structOn && !structLoaded) {
-    structLoaded = loadStructure().catch((e) => { console.error(e); toast('구조 모델을 불러오지 못했어요'); structOn = false; btn.classList.remove('on'); $('archBtn').classList.add('on'); });
-    await structLoaded;
-  }
-  btn.textContent = '구조 모델';
-  applyStructure();
-  $('structLegend').hidden = !structOn;
 }
 
 // "2F-202-01" -> "202-01": the storey is already shown by the floor buttons
@@ -335,7 +310,6 @@ function showFloor(key) {
       else if (o.userData.type === SPACE) o.visible = true;
     });
   });
-  applyStructure();
   document.querySelectorAll('#floors button[data-key]').forEach((b) => b.classList.toggle('on', b.dataset.key === key));
   const s = storeys[idx];
   if (!SCREEN) $('subtitle').textContent = s ? `${s.name} · ${heatOn ? '보관실별 수장 현황' : '실을 터치해 보세요'}` : 'BIM 기반 3D 건물 지도';
@@ -877,7 +851,7 @@ function drawBoard(prev) {
   }
 }
 
-window.__viewer = { camera, spaces, THREE, get live() { return live; } };
+window.__viewer = { camera, spaces, THREE, storeys, get live() { return live; } };
 load().catch((err) => {
   console.error(err);
   setMsg(`모델을 불러오지 못했어요: ${err.message}`);
