@@ -207,7 +207,7 @@ function addStructure(buf) {
       bg.setAttribute('normal', new THREE.BufferAttribute(acc(prim.attributes.NORMAL), 3));
       bg.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
       const obj = new THREE.Mesh(bg, matFor(node.extras?.kind));
-      obj.userData = { type: 'struct' };
+      obj.userData = { type: 'struct', kind: node.extras?.kind };
       target.struct.add(obj);
     }
   }
@@ -306,6 +306,7 @@ function showFloor(key) {
       if (o.isSprite) { o.visible = key !== 'all' || exploded; return; }
       if (!o.isMesh) return;
       if (o.userData.type === CEILING) o.visible = key === 'all' && !exploded;
+      if (o.userData.kind === 'beam') o.visible = key === 'all' && !exploded; // beams sit at ceiling height and cover the rooms
       if (key !== 'all' && i < idx && o.userData.type === SPACE) o.visible = false;
       else if (o.userData.type === SPACE) o.visible = true;
     });
