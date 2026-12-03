@@ -4,6 +4,7 @@ import * as WebIFC from './vendor/web-ifc-api.js';
 
 const MODEL_URL = 'model/building.ifc';
 const DATA_URL = 'data/rooms.json';
+const STRUCT_URL = 'data/structure.json';
 
 const $ = (id) => document.getElementById(id);
 const setMsg = (t) => { $('loadMsg').textContent = t; };
@@ -32,7 +33,7 @@ function shiftView() {
   const w = host.clientWidth, h = host.clientHeight;
   const card = document.getElementById('card');
   const covered = card && !card.hidden && w < 820 ? card.offsetHeight : 0;
-  if (covered) camera.setViewOffset(w, h, 0, covered * 0.55, w, h);
+  if (covered) camera.setViewOffset(w, h, 0, Math.min(covered * 0.5, h * 0.22), w, h);
   else camera.clearViewOffset();
 }
 function resize() {
@@ -67,6 +68,7 @@ const storeys = [];             // {id, name, elevation, group}
 const elementStorey = new Map(); // expressID -> storey id
 const spaces = new Map();        // expressID -> {num, name, storeyId, mesh, edge}
 let rooms = {};
+let structure = null; // slab load-capacity results (Robot Structural Analysis)
 let selected = null;
 let heatOn = false;
 let currentFloor = 'all';
@@ -81,6 +83,7 @@ async function load() {
   const [buf, data] = await Promise.all([
     fetch(MODEL_URL).then((r) => { if (!r.ok) throw new Error('IFC 파일을 찾을 수 없어요'); return r.arrayBuffer(); }),
     fetch(DATA_URL).then((r) => r.json()).catch(() => ({})),
+    fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}),
   ]);
   rooms = data;
 
@@ -359,10 +362,66 @@ function selectSpace(eid) {
       body.appendChild(chips);
     }
   }
+  // storage rooms with a structural result get two tabs: 유물 / 구조 — keeps the card short on phones
+  if (d.zone && structure?.zones?.[d.zone]) {
+    const artifactPart = document.createElement('div');
+    artifactPart.append(...body.childNodes);
+    const structPart = structureSection(d.zone);
+    structPart.hidden = true;
+    const tabs = document.createElement('div');
+    tabs.className = 'tabs';
+    const mkTab = (label, show, on) => {
+      const t = document.createElement('button');
+      t.type = 'button'; t.textContent = label; if (on) t.classList.add('on');
+      t.addEventListener('click', () => {
+        tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === t));
+        artifactPart.hidden = show !== artifactPart; structPart.hidden = show !== structPart;
+        shiftView();
+      });
+      tabs.appendChild(t);
+    };
+    mkTab('유물 보관', artifactPart, true);
+    mkTab('구조 검토', structPart, false);
+    body.append(tabs, artifactPart, structPart);
+  }
   $('card').hidden = false;
   document.body.classList.add('card-open');
   shiftView();
 }
+// "구조 검토" block: max allowable floor load of this storage room by reinforcement ratio
+function structureSection(zoneKey) {
+  const z = structure.zones[zoneKey];
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const sec = el('div', 'struct');
+  sec.appendChild(el('h3', null, '바닥 최대 수용하중'));
+  const ai = z.rho_applied != null ? structure.rho.indexOf(z.rho_applied) : -1;
+  const head = el('div', 'struct-head');
+  if (ai >= 0) {
+    head.appendChild(el('div', 'sv', `${z.q_kPa[ai].toFixed(1)} kPa`));
+    head.appendChild(el('div', 'sl', `${z.q_tm2[ai].toFixed(2)} t/m² · 철근비 ρ=${z.rho_applied.toFixed(2)}% 적용`));
+  } else {
+    head.appendChild(el('div', 'sv warn', '철근비 상향 필요'));
+    head.appendChild(el('div', 'sl', `자중·활하중이 커서 기본 철근비(0.60%)로는 ${z.q_kPa[1].toFixed(1)} kPa`));
+  }
+  sec.appendChild(head);
+  const max = Math.max(...Object.values(structure.zones).flatMap((x) => x.q_kPa));
+  const bars = el('div', 'bars');
+  structure.rho.forEach((r, i) => {
+    const row = el('div', 'bar-row' + (i === ai ? ' on' : ''));
+    row.appendChild(el('span', 'bl', `ρ ${r.toFixed(2)}%`));
+    const track = el('span', 'bt');
+    const fill = el('i');
+    fill.style.width = `${(z.q_kPa[i] / max) * 100}%`;
+    track.appendChild(fill);
+    row.appendChild(track);
+    row.appendChild(el('span', 'bv', z.q_kPa[i] > 0 ? `${z.q_kPa[i].toFixed(1)}` : '불가'));
+    bars.appendChild(row);
+  });
+  sec.appendChild(bars);
+  sec.appendChild(el('div', 'note', `수장고 구역 ${zoneKey} (${z.name}) · Robot Structural Analysis 결과 · 단위 kPa`));
+  return sec;
+}
+
 function closeCard() {
   selected = null;
   $('card').hidden = true;

@@ -10,12 +10,15 @@
 1. 3D 둘러보기 — 드래그 회전, 두 손가락 확대·이동, 층 버튼(위층 숨기기)
 2. 실 터치 → 유물 카드 — 실 번호·실명(IFC), 유물 수량·수장률·온습도·주요 유물
 3. 유물 보관량 히트맵 — 수장률에 따라 실을 색칠
+4. 구조 검토 탭(수장고) — 철근비별 바닥 최대 수용하중, 적용 철근비, 철근비 상향 필요 여부
+   - q_max = 10 kPa × (φMn − 1.2·M_DL) / (1.6·M_LL10)
 
 ## 파일 구조
 | 경로 | 내용 |
 | --- | --- |
 | `model/building.ifc` | 보여줄 BIM 모델. **지금은 샘플 건물**이며, 실제 모델로 같은 이름으로 바꾸면 됩니다 |
-| `data/rooms.json` | 실 번호(IfcSpace Name)를 키로 한 유물 정보 (가상 값) |
+| `data/rooms.json` | 실 번호(IfcSpace Name)를 키로 한 유물 정보 (가상 값). `zone`은 하중 분석의 수장고 구역 라벨 |
+| `data/structure.json` | Robot Structural Analysis 하중 분석 결과: 수장고 구역별 철근비(ρ)에 따른 바닥 최대 수용하중 |
 | `app.js`, `index.html`, `style.css` | 뷰어 |
 | `vendor/` | three.js, web-ifc (설치 없이 동작하도록 포함) |
 | `tools/make_sample_ifc.py` | 샘플 IFC 생성 스크립트 (IfcOpenShell) |
