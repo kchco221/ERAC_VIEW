@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>출토유물분석연구센터 3D 건물 지도</title>
 <meta name="description" content="BIM(IFC) 모델 기반 실별 유물 보관 현황 웹 뷰어">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=12031435">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
 </script>
@@ -17,6 +17,9 @@
   <h1>출토유물분석연구센터</h1>
   <p id="subtitle">BIM 기반 3D 건물 지도</p>
   <p id="live" class="live" hidden></p>
+  <div class="mode-seg" role="group" aria-label="모델 선택">
+    <button type="button" id="archBtn" class="on">건축 모델</button><button type="button" id="structBtn">구조 모델</button>
+  </div>
 </header>
 
 <nav id="floors" class="floors" aria-label="층 선택"></nav>
@@ -76,6 +79,6 @@
 </div>
 
 <script src="vendor/jsQR.js" defer></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=12031435"></script>
 </body>
 </html>

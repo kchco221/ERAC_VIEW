@@ -189,6 +189,8 @@ function explode(root) {
 // ---------- structure model (02_ERAC_BS.ifc, converted the same way) ----------
 // loaded only when someone taps 구조, then shown in place of the architecture elements
 const STRUCT_MODEL_URL = 'model/structure.glb.gz';
+$('archBtn').addEventListener('click', () => setStructure(false));
+$('structBtn').addEventListener('click', () => setStructure(true));
 const STRUCT_COLORS = { column: 0xd9534f, beam: 0xf0a03c, slab: 0xc5ccd4, wall: 0x8c99a6, stair: 0xb0a48f };
 let structOn = false, structLoaded = null;
 async function loadStructure() {
@@ -221,15 +223,17 @@ function applyStructure() {
     s.struct.visible = structOn && (currentFloor === 'all' || i === idx);
   });
 }
-async function toggleStructure() {
+async function setStructure(on) {
+  if (on === structOn) return;
   const btn = $('structBtn');
-  structOn = !structOn;
+  structOn = on;
   btn.classList.toggle('on', structOn);
+  $('archBtn').classList.toggle('on', !structOn);
   if (structOn && !structLoaded) {
-    structLoaded = loadStructure().catch((e) => { console.error(e); toast('구조 모델을 불러오지 못했어요'); structOn = false; btn.classList.remove('on'); });
+    structLoaded = loadStructure().catch((e) => { console.error(e); toast('구조 모델을 불러오지 못했어요'); structOn = false; btn.classList.remove('on'); $('archBtn').classList.add('on'); });
     await structLoaded;
   }
-  btn.textContent = '구조';
+  btn.textContent = '구조 모델';
   applyStructure();
   $('structLegend').hidden = !structOn;
 }
@@ -304,11 +308,6 @@ function buildFloorButtons() {
   };
   [...storeys].reverse().forEach((s) => mk(String(s.id), s.name));
   mk('all', '전체');
-  const sb = document.createElement('button');
-  sb.type = 'button'; sb.id = 'structBtn'; sb.className = 'struct-btn'; sb.textContent = '구조';
-  sb.title = '구조 모델(기둥·보·슬래브) 보기';
-  sb.addEventListener('click', toggleStructure);
-  nav.appendChild(sb);
   showFloor('all');
 }
 
