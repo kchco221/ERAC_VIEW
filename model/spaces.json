@@ -1,5 +1,10 @@
 {
  "source": "01_ERAC_BA.ifc",
+ "shift": [
+  -144,
+  -6,
+  106
+ ],
  "storeys": [
   {
    "name": "지하층",

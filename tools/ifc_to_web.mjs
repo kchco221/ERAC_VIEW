@@ -1,14 +1,21 @@
 // IFC → phone-friendly 3D model for the web viewer.
-//   node tools/ifc_to_web.mjs <input.ifc> [outDir=model]
-// Writes <outDir>/building.glb (geometry merged per storey + colour, one node per IfcSpace)
-// and <outDir>/spaces.json (room number, name, storey, floor area).
+//   architecture: node tools/ifc_to_web.mjs 01_ERAC_BA.ifc model
+//   structure:    node tools/ifc_to_web.mjs 02_ERAC_BS.ifc model --name structure --align model/spaces.json
+// Writes <outDir>/<name>.glb.gz (geometry merged per storey + colour, one node per IfcSpace)
+// and, for the architecture model, <outDir>/spaces.json (room number, name, storey, floor area, coordinate shift).
+// --align reuses the architecture model's coordinate shift and storey heights so both models line up.
 // Needs: npm i web-ifc@0.0.81   (same geometry engine the browser viewer used before)
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import * as WebIFC from 'web-ifc';
 
-const [input, outDir = 'model'] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : null; };
+const NAME = opt('--name') || 'building';
+const alignPath = opt('--align');
+const ALIGN = alignPath ? JSON.parse(fs.readFileSync(alignPath, 'utf8')) : null;
+const [input, outDir = 'model'] = args;
 if (!input) { console.error('usage: node tools/ifc_to_web.mjs <input.ifc> [outDir]'); process.exit(1); }
 const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
@@ -19,7 +26,7 @@ function* ids(vec) { for (let i = 0; i < vec.size(); i++) yield vec.get(i); }
 
 const api = new WebIFC.IfcAPI();
 await api.Init();
-const model = api.OpenModel(new Uint8Array(fs.readFileSync(input)), { COORDINATE_TO_ORIGIN: true });
+const model = api.OpenModel(new Uint8Array(fs.readFileSync(input)), { COORDINATE_TO_ORIGIN: false });
 log('opened', path.basename(input));
 
 // storeys and which storey each IfcSpace belongs to
@@ -50,6 +57,13 @@ const buckets = new Map(); // `${storey}|${rgba}` -> {pos:[], nor:[], idx:[], co
 const spaces = [];
 const pieces = []; // non-space pieces, storey decided later from height
 const seen = new Set();
+// common origin: taken from the architecture model (or this model's first placed element), rounded to 1 m
+let SHIFT = ALIGN?.shift || null;
+function autoShift(mesh) {
+  const pg = mesh.geometries.get(0);
+  const m = pg.flatTransformation;
+  SHIFT = [Math.round(m[12]), Math.round(m[13]), Math.round(m[14])];
+}
 const MAX_TRIS = 4000;
 const boxed = { count: 0, tris: 0 };
 const boxedIds = new Set();
@@ -73,6 +87,7 @@ function boxOf(parts) {
 function take(mesh) {
   const eid = mesh.expressID;
   if (seen.has(eid)) return;
+  if (!SHIFT) autoShift(mesh);
   seen.add(eid);
   const type = api.GetLineType(model, eid);
   const geoms = mesh.geometries;
@@ -87,9 +102,10 @@ function take(mesh) {
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
     for (let k = 0; k < n; k++) {
       const x = v[k * 6], y = v[k * 6 + 1], z = v[k * 6 + 2];
-      pos[k * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
-      pos[k * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-      pos[k * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      // shift in double precision before storing as float32 (shared site coordinates can be large)
+      pos[k * 3] = m[0] * x + m[4] * y + m[8] * z + m[12] - SHIFT[0];
+      pos[k * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13] - SHIFT[1];
+      pos[k * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14] - SHIFT[2];
       const a = v[k * 6 + 3], b = v[k * 6 + 4], c = v[k * 6 + 5];
       let nx = m[0] * a + m[4] * b + m[8] * c, ny = m[1] * a + m[5] * b + m[9] * c, nz = m[2] * a + m[6] * b + m[10] * c;
       const l = Math.hypot(nx, ny, nz) || 1;
@@ -122,6 +138,8 @@ storeys.forEach((s, i) => { if (floorY[i].length) offs.push(Math.min(...floorY[i
 offs.sort((a, b) => a - b);
 const off = offs.length ? offs[Math.floor(offs.length / 2)] : 0;
 storeys.forEach((s, i) => { s.y = floorY[i].length ? Math.min(...floorY[i]) : s.elev * scaleGuess + off; });
+// structure model has no rooms: take the floor heights from the architecture model (same levels, by order)
+if (ALIGN?.storeys?.length === storeys.length) storeys.forEach((s, i) => { s.y = ALIGN.storeys[i].y; });
 const storeyAt = (y) => { let k = 0; storeys.forEach((s, i) => { if (y >= s.y - 0.25) k = i; }); return k; };
 
 // merge element triangles per storey + colour (an element goes to the storey its centre height falls in)
@@ -131,7 +149,7 @@ for (const pc of pieces) {
   const [lo, hi] = bboxY(pc.parts);
   const st = storeyAt((lo + hi) / 2 - 0.05);
   // ceilings are hidden when one floor is shown from above; dense objects (now boxes) get their own mesh
-  const kind = pc.type === WebIFC.IFCCOVERING && (lo + hi) / 2 > storeys[st].y + 1.2 ? 'ceiling' : boxedIds.has(pc.eid) ? 'box' : 'element';
+  const kind = ALIGN ? api.GetNameFromTypeCode(pc.type).replace(/^ifc/i, '').replace(/flight$/i, '').toLowerCase() : pc.type === WebIFC.IFCCOVERING && (lo + hi) / 2 > storeys[st].y + 1.2 ? 'ceiling' : boxedIds.has(pc.eid) ? 'box' : 'element';
   for (const p of pc.parts) {
     const k = `${st}|${kind}|${key(p.color)}`;
     let b = buckets.get(k);
@@ -203,7 +221,7 @@ function addMesh(name, pos, nor, idx, mat, extras) {
   gl.nodes.push({ name, mesh: gl.meshes.length - 1, ...(extras ? { extras } : {}) });
   return gl.nodes.length - 1;
 }
-const storeyNodes = storeys.map((s, i) => { gl.nodes.push({ name: `storey:${i}`, extras: { storey: i, name: s.name }, children: [] }); return gl.nodes.length - 1; });
+const storeyNodes = storeys.map((s, i) => { gl.nodes.push({ name: `storey:${i}`, extras: { storey: i, name: s.name, y: +s.y.toFixed(2) }, children: [] }); return gl.nodes.length - 1; });
 gl.scenes[0].nodes.push(...storeyNodes);
 for (const b of buckets.values()) {
   const n = addMesh(b.kind, cat(b.pos, Float32Array), cat(b.nor, Float32Array), cat(b.idx, Uint32Array), material(b.color), { kind: b.kind });
@@ -232,8 +250,8 @@ const chunk = (len, type) => { const b = Buffer.alloc(8); b.writeUInt32LE(len, 0
 fs.mkdirSync(outDir, { recursive: true });
 // gzip ourselves: the browser unzips with DecompressionStream, so it does not depend on how the host serves .glb
 const glb = Buffer.concat([header, chunk(json.length, 0x4e4f534a), json, chunk(binPadded.length, 0x004e4942), binPadded]);
-fs.writeFileSync(path.join(outDir, 'building.glb.gz'), zlib.gzipSync(glb, { level: 9 }));
+fs.writeFileSync(path.join(outDir, `${NAME}.glb.gz`), zlib.gzipSync(glb, { level: 9 }));
 spaceList.sort((a, b) => a.num.localeCompare(b.num));
-fs.writeFileSync(path.join(outDir, 'spaces.json'), JSON.stringify({ source: path.basename(input), storeys: storeys.map((s) => ({ name: s.name, y: +s.y.toFixed(2) })), spaces: spaceList }, null, 1));
-log('wrote', path.join(outDir, 'building.glb.gz'), (fs.statSync(path.join(outDir, 'building.glb.gz')).size / 1e6).toFixed(1), 'MB (', (glb.length / 1e6).toFixed(1), 'MB unzipped )');
+if (!ALIGN) fs.writeFileSync(path.join(outDir, 'spaces.json'), JSON.stringify({ source: path.basename(input), shift: SHIFT, storeys: storeys.map((s) => ({ name: s.name, y: +s.y.toFixed(2) })), spaces: spaceList }, null, 1));
+log('wrote', path.join(outDir, `${NAME}.glb.gz`), (fs.statSync(path.join(outDir, `${NAME}.glb.gz`)).size / 1e6).toFixed(1), 'MB (', (glb.length / 1e6).toFixed(1), 'MB unzipped )');
 api.CloseModel(model);

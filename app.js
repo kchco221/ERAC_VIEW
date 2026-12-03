@@ -77,14 +77,14 @@ const mine = (() => { try { return JSON.parse(localStorage.getItem('eracMine')) 
 // ---------- load ----------
 // The IFC is converted ahead of time (tools/ifc_to_web.mjs): geometry merged per storey, one node per IfcSpace
 // with its room number, name and floor area. That keeps the download ~6 MB instead of 79 MB.
-async function fetchModel() {
-  const r = await fetch(MODEL_URL);
+async function fetchModel(url = MODEL_URL, report = setMsg) {
+  const r = await fetch(url);
   if (!r.ok) throw new Error('3D 모델 파일을 찾을 수 없어요');
   const total = Number(r.headers.get('content-length')) || 0;
   let got = 0;
   const counted = r.body.pipeThrough(new TransformStream({ transform(chunk, c) {
     got += chunk.byteLength;
-    setMsg(`BIM 모델 내려받는 중… ${total ? Math.min(99, Math.round((got / total) * 100)) + '%' : (got / 1e6).toFixed(1) + ' MB'}`);
+    report(`BIM 모델 내려받는 중… ${total ? Math.min(99, Math.round((got / total) * 100)) + '%' : (got / 1e6).toFixed(1) + ' MB'}`);
     c.enqueue(chunk);
   } }));
   // GitHub Pages may already unzip it in transit (content-encoding); otherwise unzip here
@@ -128,7 +128,9 @@ async function load() {
   scene.add(root);
   for (const ni of gltf.scenes[0].nodes) {
     const sn = gltf.nodes[ni];
-    const st = { id: sn.extras.storey, name: sn.extras.name, elevation: sn.extras.storey, group: new THREE.Group() };
+    const st = { id: sn.extras.storey, name: sn.extras.name, elevation: sn.extras.y ?? sn.extras.storey, group: new THREE.Group(), arch: new THREE.Group(), struct: new THREE.Group() };
+    st.struct.visible = false;
+    st.group.add(st.arch, st.struct);
     storeys.push(st);
     root.add(st.group);
     for (const ci of sn.children || []) {
@@ -152,7 +154,7 @@ async function load() {
       } else {
         const obj = new THREE.Mesh(bg, mats[prim.material]);
         obj.userData = { type: x.kind };
-        st.group.add(obj);
+        st.arch.add(obj);
       }
     }
   }
@@ -182,6 +184,46 @@ function explode(root) {
   const gap = Math.max(4, box.getSize(new THREE.Vector3()).y / Math.max(storeys.length, 1)) * 1.6;
   storeys.forEach((s, i) => { s.group.position.y = i * gap; });
   exploded = true;
+}
+
+// ---------- structure model (02_ERAC_BS.ifc, converted the same way) ----------
+// loaded only when someone taps 구조, then shown in place of the architecture elements
+const STRUCT_MODEL_URL = 'model/structure.glb.gz';
+const STRUCT_COLORS = { column: 0xd9534f, beam: 0xf0a03c, slab: 0xc5ccd4, wall: 0x8c99a6, stair: 0xb0a48f };
+let structOn = false, structLoaded = null;
+async function loadStructure() {
+  const buf = await fetchModel(STRUCT_MODEL_URL, (t) => { $('structBtn').textContent = t.replace('BIM 모델 내려받는 중… ', '구조 '); });
+  const { gltf, acc } = parseGlb(buf);
+  const mats = {};
+  const matFor = (kind) => mats[kind] ||= new THREE.MeshLambertMaterial({ color: STRUCT_COLORS[kind] ?? 0xa7b0ba, transparent: kind === 'slab', opacity: kind === 'slab' ? 0.7 : 1 });
+  for (const ni of gltf.scenes[0].nodes) {
+    const sn = gltf.nodes[ni];
+    // same levels as the architecture model: match by height, falling back to order
+    const target = storeys.reduce((b, s) => (Math.abs(s.elevation - sn.extras.y) < Math.abs(b.elevation - sn.extras.y) ? s : b), storeys[0]);
+    for (const ci of sn.children || []) {
+      const node = gltf.nodes[ci];
+      const prim = gltf.meshes[node.mesh].primitives[0];
+      const bg = new THREE.BufferGeometry();
+      bg.setAttribute('position', new THREE.BufferAttribute(acc(prim.attributes.POSITION), 3));
+      bg.setAttribute('normal', new THREE.BufferAttribute(acc(prim.attributes.NORMAL), 3));
+      bg.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
+      const obj = new THREE.Mesh(bg, matFor(node.extras?.kind));
+      obj.userData = { type: 'struct' };
+      target.struct.add(obj);
+    }
+  }
+}
+async function toggleStructure() {
+  const btn = $('structBtn');
+  structOn = !structOn;
+  btn.classList.toggle('on', structOn);
+  if (structOn && !structLoaded) {
+    structLoaded = loadStructure().catch((e) => { console.error(e); toast('구조 모델을 불러오지 못했어요'); structOn = false; btn.classList.remove('on'); });
+    await structLoaded;
+  }
+  btn.textContent = '구조';
+  for (const s of storeys) { s.arch.visible = !structOn; s.struct.visible = structOn; }
+  $('structLegend').hidden = !structOn;
 }
 
 // "2F-202-01" -> "202-01": the storey is already shown by the floor buttons
@@ -254,6 +296,11 @@ function buildFloorButtons() {
   };
   [...storeys].reverse().forEach((s) => mk(String(s.id), s.name));
   mk('all', '전체');
+  const sb = document.createElement('button');
+  sb.type = 'button'; sb.id = 'structBtn'; sb.className = 'struct-btn'; sb.textContent = '구조';
+  sb.title = '구조 모델(기둥·보·슬래브) 보기';
+  sb.addEventListener('click', toggleStructure);
+  nav.appendChild(sb);
   showFloor('all');
 }
 
@@ -281,7 +328,7 @@ function showFloor(key) {
       else if (o.userData.type === SPACE) o.visible = true;
     });
   });
-  document.querySelectorAll('#floors button').forEach((b) => b.classList.toggle('on', b.dataset.key === key));
+  document.querySelectorAll('#floors button[data-key]').forEach((b) => b.classList.toggle('on', b.dataset.key === key));
   const s = storeys[idx];
   if (!SCREEN) $('subtitle').textContent = s ? `${s.name} · ${heatOn ? '보관실별 수장 현황' : '실을 터치해 보세요'}` : 'BIM 기반 3D 건물 지도';
   if (selected && !isSpaceVisible(selected)) closeCard();

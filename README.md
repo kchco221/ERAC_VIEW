@@ -18,6 +18,7 @@
 | 경로 | 내용 |
 | --- | --- |
 | `model/building.glb.gz`, `model/spaces.json` | 건축 IFC(`01_ERAC_BA.ifc`)를 휴대폰용으로 변환한 3D 모델과 실 목록 (`tools/ifc_to_web.mjs`) |
+| `model/structure.glb.gz` | 구조 IFC(`02_ERAC_BS.ifc`) 변환본 |
 | `data/rooms.json` | 실 번호(IfcSpace Name, 예: `2F-202-01`)를 키로 한 보관실 정보. `storage`, `env`, `zone`(하중 구역) |
 | `data/loading.json` | 유물 종류별 평균 무게(kg), 선반·설비 하중(kPa) — 가정값 |
 | `data/structure.json` | Robot Structural Analysis 하중 분석 결과: 수장고 구역별 철근비(ρ)에 따른 바닥 최대 수용하중 |
@@ -31,7 +32,9 @@
 ```
 npm i web-ifc@0.0.81
 node tools/ifc_to_web.mjs 01_ERAC_BA.ifc model
+node tools/ifc_to_web.mjs 02_ERAC_BS.ifc model --name structure --align model/spaces.json
 ```
+구조 모델(`model/structure.glb.gz`, 약 0.9 MB)은 층 버튼 아래 **구조**를 누를 때만 내려받아 건축 부재 대신 기둥·보·슬래브·벽을 색으로 보여줍니다. `--align`은 건축 모델과 같은 원점·층 높이를 써서 두 모델을 겹치게 합니다.
 Revit 내보내기: IFC4 Reference View, 실(Room) 3D 내보내기 켜기. 실이 닫혀 있지 않거나 배치되지 않으면 형상 없이 나와 웹에서 빠집니다.
 
 ## 로컬 실행
