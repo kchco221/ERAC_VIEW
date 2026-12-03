@@ -1,0 +1,14 @@
+{
+  "_설명": "실 번호(IfcSpace Name)를 키로 한 유물 보관 정보. 프로토타입용 가상 값. capacity = 수장 가능 점수, temp = 온도(°C), humidity = 습도(%)",
+  "101": { "count": 1240, "capacity": 1600, "temp": 20, "humidity": 50, "items": [["토기", 820], ["기와", 310], ["석기", 110]] },
+  "102": { "count": 320,  "capacity": 400,  "temp": 20, "humidity": 40, "items": [["금속유물", 210], ["유리", 70], ["장신구", 40]] },
+  "103": { "count": 85,   "capacity": 300,  "temp": 20, "humidity": 50, "items": [["반입 대기 상자", 85]] },
+  "104": { "count": 140,  "capacity": 250,  "temp": 20, "humidity": 50, "items": [["등록 대기 유물", 140]] },
+  "105": { "count": 0 },
+  "106": { "count": 30,   "capacity": 60,   "temp": 20, "humidity": 50, "items": [["촬영 대기 유물", 30]] },
+  "201": { "count": 45,   "capacity": 120,  "temp": 20, "humidity": 50, "items": [["보존처리 중", 45]] },
+  "202": { "count": 25,   "capacity": 80,   "temp": 20, "humidity": 45, "items": [["분석 시료", 25]] },
+  "203": { "count": 0 },
+  "204": { "count": 0 },
+  "205": { "count": 12,   "capacity": 40,   "temp": 20, "humidity": 50, "items": [["발굴 보고서·도면", 12]] }
+}

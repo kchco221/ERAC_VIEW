@@ -1,0 +1,37 @@
+# ERAC_VIEW — 출토유물분석연구센터 3D 건물 지도
+
+졸업작품(건축IT·BIM) 서브 프로젝트. BIM 모델(IFC)을 브라우저에서 바로 읽어 휴대폰으로 둘러보고,
+실(IfcSpace)을 터치하면 그 실의 유물 보관 정보를 보여주는 웹 뷰어입니다.
+
+- **라이브 링크:** https://kchco221.github.io/ERAC_VIEW/
+- 발표 때 위 링크를 QR 코드로 띄워 청중이 각자 휴대폰으로 접속합니다.
+
+## 기능
+1. 3D 둘러보기 — 드래그 회전, 두 손가락 확대·이동, 층 버튼(위층 숨기기)
+2. 실 터치 → 유물 카드 — 실 번호·실명(IFC), 유물 수량·수장률·온습도·주요 유물
+3. 유물 보관량 히트맵 — 수장률에 따라 실을 색칠
+
+## 파일 구조
+| 경로 | 내용 |
+| --- | --- |
+| `model/building.ifc` | 보여줄 BIM 모델. **지금은 샘플 건물**이며, 실제 모델로 같은 이름으로 바꾸면 됩니다 |
+| `data/rooms.json` | 실 번호(IfcSpace Name)를 키로 한 유물 정보 (가상 값) |
+| `app.js`, `index.html`, `style.css` | 뷰어 |
+| `vendor/` | three.js, web-ifc (설치 없이 동작하도록 포함) |
+| `tools/make_sample_ifc.py` | 샘플 IFC 생성 스크립트 (IfcOpenShell) |
+
+## 실제 Revit 모델로 바꾸는 법
+1. Revit에서 실(Room)에 실 번호·실명을 입력합니다.
+2. 파일 → 내보내기 → IFC. 설정에서 **실(Room) 내보내기**를 켜고, 휴대폰 속도를 위해 가구·세부 부재는 빼고 내보냅니다.
+3. 파일 이름을 `building.ifc`로 바꿔 `model/`에 덮어씁니다.
+4. `data/rooms.json`의 키를 모델의 실 번호와 똑같이 맞춥니다.
+
+## 로컬 실행
+```
+python3 -m http.server 8000
+```
+브라우저에서 http://localhost:8000 (파일을 더블클릭해 열면 동작하지 않습니다).
+
+## 사용한 오픈소스
+- [three.js](https://github.com/mrdoob/three.js) (MIT)
+- [web-ifc](https://github.com/ThatOpen/engine_web-ifc) (MPL-2.0)
