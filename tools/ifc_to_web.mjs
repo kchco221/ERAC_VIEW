@@ -150,8 +150,8 @@ for (const pc of pieces) {
   // a slab belongs to the storey whose floor it carries (its top surface), not the storey below it
   const flat = pc.type === WebIFC.IFCSLAB || pc.type === WebIFC.IFCROOF;
   const st = storeyAt(flat ? hi + 0.3 : (lo + hi) / 2 - 0.05); // structural slab tops sit a little below the finished floor level
-  // ceilings and anything hung above head height (skylight panels, upper façade pieces) are hidden when one floor is shown from above; dense objects (now boxes) get their own mesh
-  const kind = ALIGN ? api.GetNameFromTypeCode(pc.type).replace(/^ifc/i, '').replace(/flight$/i, '').toLowerCase() : (pc.type === WebIFC.IFCCOVERING && (lo + hi) / 2 > storeys[st].y + 1.2) || lo > storeys[st].y + 2.2 ? 'ceiling' : boxedIds.has(pc.eid) ? 'box' : 'element';
+  // ceilings are hidden when one floor is shown from above; dense objects (now boxes) get their own mesh
+  const kind = ALIGN ? api.GetNameFromTypeCode(pc.type).replace(/^ifc/i, '').replace(/flight$/i, '').toLowerCase() : pc.type === WebIFC.IFCCOVERING && (lo + hi) / 2 > storeys[st].y + 1.2 ? 'ceiling' : boxedIds.has(pc.eid) ? 'box' : 'element';
   for (const p of pc.parts) {
     const k = `${st}|${kind}|${key(p.color)}`;
     let b = buckets.get(k);
