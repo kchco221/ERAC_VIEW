@@ -16,13 +16,30 @@
 <header class="top">
   <h1>출토유물분석연구센터</h1>
   <p id="subtitle">BIM 기반 3D 건물 지도</p>
+  <p id="live" class="live" hidden></p>
 </header>
 
 <nav id="floors" class="floors" aria-label="층 선택"></nav>
 
-<button id="heatBtn" class="heat-btn" type="button" aria-pressed="false">
-  <span class="heat-ico" aria-hidden="true"></span><span id="heatLabel">유물 보관량 보기</span>
-</button>
+<div id="actions" class="actions">
+  <button id="scanBtn" class="scan-btn" type="button">📷 <span>유물 카드 스캔</span></button>
+  <button id="heatBtn" class="heat-btn" type="button" aria-pressed="false">
+    <span class="heat-ico" aria-hidden="true"></span><span id="heatLabel">보관 현황</span>
+  </button>
+</div>
+
+<div id="pickBar" class="pick-bar" hidden>
+  <div class="pb-top"><span id="pbText"></span><button id="pbCancel" type="button">취소</button></div>
+  <div id="pbRooms" class="pb-rooms"></div>
+</div>
+
+<section id="sheet" class="sheet" hidden aria-live="polite">
+  <button id="sheetClose" class="close" type="button" aria-label="닫기">×</button>
+  <div id="sheetBody"></div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<div id="board" class="board" hidden></div>
 
 <div id="legend" class="legend" hidden>
   <b>유물 보관량 (수장률)</b>
@@ -33,17 +50,18 @@
 <section id="card" class="card" hidden aria-live="polite">
   <div class="grab" aria-hidden="true"></div>
   <button id="cardClose" class="close" type="button" aria-label="닫기">×</button>
-  <div class="tag">선택한 실 · IfcSpace</div>
+  <div id="cTag" class="tag">선택한 실 · IfcSpace</div>
   <h2 id="cName"></h2>
   <div id="cFloor" class="sub"></div>
   <div id="cBody"></div>
-  <div class="note">※ 프로토타입 · 유물 수치는 가상 값입니다</div>
+  <div id="cNote" class="note">※ 프로토타입 · 유물 수치는 가상 값입니다</div>
 </section>
 
 <div id="guide" class="guide" hidden>
   <p>👆 드래그해서 건물을 돌려보세요</p>
   <p>✌️ 두 손가락으로 확대 · 이동</p>
   <p>🏢 층을 고르고 실을 터치하면 유물 정보가 떠요</p>
+  <p>📷 받은 유물 카드를 스캔해 원하는 수장고에 넣어보세요</p>
   <button type="button" id="guideOk">시작하기</button>
 </div>
 
@@ -52,6 +70,7 @@
   <p id="loadMsg">BIM 모델 불러오는 중…</p>
 </div>
 
+<script src="vendor/jsQR.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

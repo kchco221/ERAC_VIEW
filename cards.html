@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>유물 카드 인쇄</title>
+<style>
+:root{--ink:#1d2530;--quiet:#5b6675;--line:#dde2e8;--accent:#1b5fc1}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;color:var(--ink);background:#eef1f5}
+.bar{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:14px;z-index:2}
+.bar b{font-size:16px;margin-right:auto}
+.bar input{width:56px;font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px}
+.bar button{border:0;background:var(--accent);color:#fff;font:inherit;font-weight:700;padding:9px 16px;border-radius:10px}
+.bar small{flex-basis:100%;color:var(--quiet)}
+.sheet{display:grid;grid-template-columns:repeat(3,63mm);gap:4mm;justify-content:center;padding:10mm 0}
+.card{width:63mm;height:88mm;background:#fff;border-radius:4mm;border:.3mm solid #c9d1da;padding:4mm;display:flex;flex-direction:column;align-items:center;break-inside:avoid;overflow:hidden}
+.card .top{width:100%;display:flex;justify-content:space-between;font-size:7.5pt;color:var(--quiet);font-weight:700}
+.card .ph{width:30mm;height:26mm;margin:1.5mm 0;display:flex;align-items:center;justify-content:center;font-size:52pt;line-height:1;overflow:hidden;border-radius:3mm}
+.card .ph img{width:100%;height:100%;object-fit:cover}
+.card h2{font-size:12.5pt;letter-spacing:-.3px}
+.card .meta{font-size:7.5pt;color:var(--quiet);margin-top:.6mm}
+.card .qr{margin-top:auto;width:27mm;height:27mm}
+.card .qr svg{width:100%;height:100%;display:block}
+.card .hint{font-size:6.5pt;color:var(--quiet);margin-top:1mm}
+@media print{
+  @page{size:A4;margin:8mm}
+  body{background:#fff}
+  .bar{display:none}
+  .sheet{padding:0;gap:3mm}
+}
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>청중용 유물 카드</b>
+  <label>종류별 <input id="copies" type="number" min="1" max="20" value="1"> 장</label>
+  <button type="button" onclick="print()">인쇄하기</button>
+  <small>A4 한 장에 9장 · 카드 QR은 휴대폰 기본 카메라로 찍어도 바로 이 유물이 열려요 · 인쇄 설정에서 "배경 그래픽" 켜기</small>
+</div>
+<div id="sheet" class="sheet"></div>
+<script src="vendor/qrcode.js"></script>
+<script>
+const base = new URL('./', location.href).href;
+const qrSvg = (text) => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); };
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let items = [];
+function render() {
+  const n = Math.max(1, Math.min(20, Number(document.getElementById('copies').value) || 1));
+  const out = [];
+  for (let k = 0; k < n; k++) for (const a of items) {
+    const ph = a.photo ? `<img src="${esc(a.photo)}" alt="">` : esc(a.icon);
+    out.push(`<div class="card"><div class="top"><span>출토유물 카드</span><span>${esc(a.code)}</span></div>
+      <div class="ph">${ph}</div><h2>${esc(a.name)}</h2><div class="meta">${esc(a.era)} · ${esc(a.material)} · 약 ${a.weightKg} kg</div>
+      <div class="qr">${qrSvg(`${base}?a=${a.code}`)}</div><div class="hint">QR을 스캔해 수장고에 넣어주세요</div></div>`);
+  }
+  document.getElementById('sheet').innerHTML = out.join('');
+}
+fetch('data/artifacts.json').then((r) => r.json()).then((j) => { items = j.items || []; render(); });
+document.getElementById('copies').addEventListener('input', render);
+</script>
+</body>
+</html>

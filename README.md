@@ -40,3 +40,21 @@ python3 -m http.server 8000
 ## 사용한 오픈소스
 - [three.js](https://github.com/mrdoob/three.js) (MIT)
 - [web-ifc](https://github.com/ThatOpen/engine_web-ifc) (MPL-2.0)
+
+## 청중 참여: 유물 카드 → 수장고에 수장
+
+1. 발표 화면 QR로 접속 → 나눠 받은 유물 카드의 QR을 **📷 유물 카드 스캔**으로 읽기 (휴대폰 기본 카메라로 카드 QR을 찍어도 해당 유물이 바로 열림)
+2. **수장고 고르기** → 3D 건물에서 수장고가 색으로 표시됨(초록 = 권장 보관 환경)
+3. 수장 확인 카드에서 바닥 허용하중(Robot 해석 결과) 대비 적재율 확인 → 초과하면 수장 불가
+4. 수장하면 실별 현황·히트맵에 바로 반영
+
+| 주소 | 용도 |
+|---|---|
+| `index.html` | 청중용(휴대폰) |
+| `index.html?screen` | 발표 화면용 — 층 분리 보기, 실시간 집계판, 자동 회전 |
+| `cards.html` | 유물 카드 인쇄(A4 9장, QR 포함) |
+
+- 카드 목록: `data/artifacts.json` (code, 이름, 시대, 재질, 무게, 권장 환경, 사진 `photo`)
+- 수장고 지정: `data/rooms.json`에서 `"storage": true`, `env`(general/dry), `zone`(하중 구역)
+- 공유 저장소: `data/firebase-config.example.js`를 채워 `firebase-config.js`로 저장하면 Firebase Firestore로 모든 휴대폰이 같은 현황을 공유. 없으면 각 기기 안에서만 기록되는 연습 모드.
+- 추가 라이브러리: jsQR 1.4.0 (Apache-2.0, QR 읽기), qrcode-generator 1.4.4 (MIT, 카드 QR 생성)

@@ -18,12 +18,73 @@ html,body{height:100%;overflow:hidden;background:var(--bg2);color:var(--ink);
 .floors button{border:0;background:none;font:inherit;font-size:13px;padding:9px 12px;border-radius:8px;color:var(--ink);min-width:48px}
 .floors button.on{background:var(--accent);color:#fff;font-weight:700}
 
-.heat-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom));
-  border:0;font:inherit;font-size:15px;font-weight:700;background:var(--panel);color:var(--ink);
-  padding:13px 22px;border-radius:26px;box-shadow:0 3px 12px #0003;display:flex;align-items:center;gap:8px;white-space:nowrap;transition:background .2s,color .2s,bottom .25s}
+.actions{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));
+  display:flex;gap:8px;transition:opacity .2s}
+.actions button{border:0;font:inherit;font-size:15px;font-weight:700;padding:13px 18px;border-radius:26px;
+  box-shadow:0 3px 12px #0003;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.scan-btn{background:var(--accent);color:#fff}
+.heat-btn{background:var(--panel);color:var(--ink);transition:background .2s,color .2s}
 .heat-btn[aria-pressed="true"]{background:var(--hot);color:#fff}
 .heat-ico{width:16px;height:16px;border-radius:4px;background:linear-gradient(135deg,#fff1c9,#f4a259 50%,#c8442b)}
-body.card-open .heat-btn{opacity:0;pointer-events:none}
+body.card-open .actions,body.sheet-open .actions,body.picking .actions{opacity:0;pointer-events:none}
+.live{display:inline-block;margin-top:6px;background:#1d2530;color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:12px}
+.live.bump{animation:bump .5s}
+@keyframes bump{30%{transform:scale(1.12);background:var(--accent)}}
+
+/* bottom sheet for scanning / artifact info */
+.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-radius:22px 22px 0 0;z-index:20;
+  padding:16px 20px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px #0003;max-height:86vh;overflow:auto;animation:up .25s ease-out}
+.sheet .close{position:absolute;right:12px;top:10px;border:0;background:#f0f2f5;width:32px;height:32px;border-radius:16px;font-size:20px;line-height:1;color:var(--quiet)}
+.sheet h2{font-size:19px;margin:2px 40px 4px 0}
+.sheet .sub{font-size:12.5px;color:var(--quiet);margin-bottom:12px}
+.cam{position:relative;border-radius:16px;overflow:hidden;background:#111;aspect-ratio:1/1;max-height:46vh;margin:0 auto}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cam .frame{position:absolute;inset:18%;border:3px solid #fff;border-radius:16px;box-shadow:0 0 0 999px #0006}
+.cam-msg{font-size:12.5px;color:var(--quiet);text-align:center;margin:10px 0}
+.btn{display:block;width:100%;border:0;font:inherit;font-size:15px;font-weight:700;padding:13px;border-radius:14px;background:#eef1f5;color:var(--ink);margin-top:8px}
+.btn.primary{background:var(--accent);color:#fff}
+.btn:disabled{background:#e4e7eb;color:#9aa3ad}
+.btn-row{display:flex;gap:8px}.btn-row .btn{flex:1}
+.art-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+.art-grid button{border:1px solid var(--line);background:#fff;border-radius:12px;padding:8px 4px;font:inherit;font-size:11.5px;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:3px}
+.art-grid button.done{opacity:.45}
+.art-grid .ic{font-size:26px}
+.art{display:flex;gap:14px;align-items:center;margin:6px 0 12px}
+.art .ph{width:84px;height:84px;border-radius:16px;background:#f2efe8;display:flex;align-items:center;justify-content:center;font-size:44px;flex:none;overflow:hidden}
+.art .ph img{width:100%;height:100%;object-fit:cover}
+.art h2{margin:0}
+.art .meta{font-size:12.5px;color:var(--quiet);margin-top:3px;line-height:1.5}
+.env{font-size:13px;border-radius:10px;padding:9px 11px;margin:8px 0;background:#eef5ff;color:#1b4f99}
+.env.warn{background:#fff4e5;color:#8a5300}
+.env.bad{background:#fdecea;color:#a3271b}
+.mini-art{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;margin:2px 0 8px}
+.mini-art .ic{font-size:22px}
+
+/* "choose a vault" banner */
+.pick-bar{position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));background:var(--ink);color:#fff;border-radius:16px;padding:10px 12px;z-index:15;box-shadow:0 4px 16px #0004}
+.pb-top{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700}
+.pb-top span{flex:1}
+.pb-top button{border:0;background:#ffffff26;color:#fff;font:inherit;font-size:13px;padding:6px 12px;border-radius:14px}
+.pb-rooms{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:2px}
+.pb-rooms button{flex:none;border:0;font:inherit;font-size:12.5px;font-weight:700;padding:7px 11px;border-radius:14px;background:#fff;color:var(--ink)}
+.pb-rooms button.rec{background:#c9f2d6;color:#0d5c2a}
+body.picking .top,body.picking .legend{visibility:hidden}
+body.picking .floors{top:calc(118px + env(safe-area-inset-top))}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));background:#1d2530;color:#fff;
+  padding:12px 18px;border-radius:16px;font-size:14px;font-weight:700;z-index:30;box-shadow:0 4px 16px #0004;width:max-content;max-width:calc(100vw - 32px);text-align:center;animation:drop .25s ease-out}
+
+/* presenter screen (?screen) */
+.board{position:fixed;right:24px;top:24px;width:340px;background:var(--panel);border-radius:18px;padding:18px 20px;box-shadow:0 4px 18px #0002}
+.board .big{font-size:56px;font-weight:800;color:var(--accent);line-height:1}
+.board .cap{font-size:13px;color:var(--quiet);margin:4px 0 12px}
+.board .row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.board .row b{font-size:20px}
+.board .row.flash{animation:flash 1.2s}
+@keyframes flash{0%{background:#c9f2d6}100%{background:transparent}}
+.board .qr{margin-top:12px;font-size:12px;color:var(--quiet)}
+body.screen .top h1{font-size:28px}
+body.screen .top p{font-size:15px}
 
 .legend{position:fixed;left:12px;top:calc(70px + env(safe-area-inset-top));background:var(--panel);border-radius:12px;padding:10px 12px;
   box-shadow:0 2px 8px #0002;font-size:11px}
@@ -34,6 +95,7 @@ body.card-open .heat-btn{opacity:0;pointer-events:none}
   padding:10px 20px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px #0002;max-height:66vh;overflow:auto;
   animation:up .25s ease-out}
 @keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes drop{from{opacity:0;margin-top:-20px}to{opacity:1;margin-top:0}}
 .card .grab{width:40px;height:4px;border-radius:2px;background:#ccd;margin:0 auto 10px}
 .card .close{position:absolute;right:12px;top:10px;border:0;background:#f0f2f5;width:32px;height:32px;border-radius:16px;font-size:20px;line-height:1;color:var(--quiet)}
 .card .tag{font-size:11px;color:var(--accent);font-weight:700}
@@ -59,7 +121,9 @@ body.card-open .heat-btn{opacity:0;pointer-events:none}
 @media (min-width:820px){
   .card{left:auto;right:16px;bottom:16px;top:auto;width:360px;border-radius:18px;max-height:calc(100vh - 120px)}
   .card .grab{display:none}
-  body.card-open .heat-btn{opacity:1;pointer-events:auto}
+  body.card-open .actions{opacity:1;pointer-events:auto}
+  .sheet{left:auto;right:16px;bottom:16px;width:380px;border-radius:18px}
+  .pick-bar{left:50%;right:auto;transform:translateX(-50%);width:560px}
   .floors{right:auto;left:16px;top:84px}
   .legend{left:16px;top:auto;bottom:24px}
 }
@@ -86,3 +150,7 @@ body.card-open .heat-btn{opacity:0;pointer-events:none}
 .tabs{display:flex;gap:4px;background:#f0f2f5;border-radius:10px;padding:3px;margin-bottom:10px}
 .tabs button{flex:1;border:0;background:none;font:inherit;font-size:13px;padding:7px 0;border-radius:8px;color:var(--quiet)}
 .tabs button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 3px #0002}
+.chips span.new{border-color:#22a35a;background:#eafaf0;color:#0d5c2a}
+.art-grid .code{font-size:10px;color:var(--quiet)}
+.board small{font-size:12px;color:var(--quiet)}
+body.screen .live,body.screen .floors{display:none}
