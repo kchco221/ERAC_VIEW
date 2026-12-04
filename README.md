@@ -19,6 +19,7 @@
 | --- | --- |
 | `model/building.glb.gz`, `model/spaces.json` | 건축 IFC(`01_ERAC_BA.ifc`)를 휴대폰용으로 변환한 3D 모델과 실 목록 (`tools/ifc_to_web.mjs`) |
 | `model/structure.glb.gz` | 구조 IFC(`02_ERAC_BS.ifc`) 변환본 |
+| `model/collection.json` | IFC에서 뽑은 선반(단 높이)과 이미 놓인 유물(재질 분류·위치). 수장하면 이 선반의 빈 칸에 유물이 놓임 |
 | `data/rooms.json` | 실 번호(IfcSpace Name, 예: `2F-202-01`)를 키로 한 보관실 정보. `storage`, `env`, `zone`(하중 구역) |
 | `data/loading.json` | 유물 종류별 평균 무게(kg), 선반·설비 하중(kPa) — 가정값 |
 | `data/structure.json` | Robot Structural Analysis 하중 분석 결과: 수장고 구역별 철근비(ρ)에 따른 바닥 최대 수용하중 |

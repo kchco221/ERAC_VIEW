@@ -1,5 +1,5 @@
 {
- "_설명": "청중에게 나눠줄 유물 카드(프로토타입). code = 카드 QR 값. weightKg = 포장 포함 가정 무게. env = 보관할 보관실 분류(bone 뼈보관실, inorganic 무기물 보관실). photo = 사진 파일 경로(없으면 아이콘).",
+ "_설명": "청중에게 나눠줄 유물 카드(프로토타입). code = 카드 QR 값. weightKg = 포장 포함 가정 무게. env = 보관할 보관실 분류(bone 뼈보관실, inorganic 무기물 보관실). photo = 사진 파일 경로(없으면 아이콘). cat = 재질 분류(팀 정리 8분류: 금속류, 토기류, 석재류, 유리·안료, 인골·동물뼈, 목재류, 직물·지류, 기타 시료) — 선반에 놓일 때 이 색으로 표시.",
  "items": [
   {
    "code": "A01",
@@ -8,7 +8,8 @@
    "material": "토기",
    "weightKg": 4,
    "env": "inorganic",
-   "icon": "🏺"
+   "icon": "🏺",
+   "cat": "토기류"
   },
   {
    "code": "A02",
@@ -17,7 +18,8 @@
    "material": "토기",
    "weightKg": 3,
    "env": "inorganic",
-   "icon": "🏺"
+   "icon": "🏺",
+   "cat": "토기류"
   },
   {
    "code": "A03",
@@ -26,7 +28,8 @@
    "material": "석기",
    "weightKg": 2,
    "env": "inorganic",
-   "icon": "🗡️"
+   "icon": "🗡️",
+   "cat": "석재류"
   },
   {
    "code": "A04",
@@ -35,7 +38,8 @@
    "material": "청동",
    "weightKg": 1.5,
    "env": "inorganic",
-   "icon": "🪞"
+   "icon": "🪞",
+   "cat": "금속류"
   },
   {
    "code": "A05",
@@ -44,7 +48,8 @@
    "material": "청동",
    "weightKg": 1.5,
    "env": "inorganic",
-   "icon": "🗡️"
+   "icon": "🗡️",
+   "cat": "금속류"
   },
   {
    "code": "A06",
@@ -53,7 +58,8 @@
    "material": "철",
    "weightKg": 6,
    "env": "inorganic",
-   "icon": "🛡️"
+   "icon": "🛡️",
+   "cat": "금속류"
   },
   {
    "code": "A07",
@@ -62,7 +68,8 @@
    "material": "유리",
    "weightKg": 0.5,
    "env": "inorganic",
-   "icon": "📿"
+   "icon": "📿",
+   "cat": "유리·안료"
   },
   {
    "code": "A08",
@@ -71,7 +78,8 @@
    "material": "기와",
    "weightKg": 5,
    "env": "inorganic",
-   "icon": "🌸"
+   "icon": "🌸",
+   "cat": "토기류"
   },
   {
    "code": "A09",
@@ -80,7 +88,8 @@
    "material": "동물뼈",
    "weightKg": 8,
    "env": "bone",
-   "icon": "🐴"
+   "icon": "🐴",
+   "cat": "인골·동물뼈"
   },
   {
    "code": "A10",
@@ -89,7 +98,8 @@
    "material": "동물뼈",
    "weightKg": 1,
    "env": "bone",
-   "icon": "🐟"
+   "icon": "🐟",
+   "cat": "인골·동물뼈"
   },
   {
    "code": "A11",
@@ -98,7 +108,8 @@
    "material": "인골",
    "weightKg": 2,
    "env": "bone",
-   "icon": "🦴"
+   "icon": "🦴",
+   "cat": "인골·동물뼈"
   },
   {
    "code": "A12",
@@ -107,7 +118,8 @@
    "material": "뿔·뼈",
    "weightKg": 1,
    "env": "bone",
-   "icon": "🦌"
+   "icon": "🦌",
+   "cat": "인골·동물뼈"
   }
  ]
 }

@@ -161,3 +161,4 @@ body.screen .live,body.screen .floors{display:none}
 .struct-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:6px}
 .struct-legend i:first-child{margin-left:0}
 body.card-open .struct-legend,body.picking .struct-legend{display:none}
+body.screen .struct-legend{display:none}

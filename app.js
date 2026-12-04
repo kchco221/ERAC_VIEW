@@ -8,6 +8,7 @@ const DATA_URL = 'data/rooms.json';
 const STRUCT_URL = 'data/structure.json';
 const LOADING_URL = 'data/loading.json';
 const ARTIFACTS_URL = 'data/artifacts.json';
+const COLLECTION_URL = 'model/collection.json'; // shelves (tier heights) and artifacts already placed in the Revit model
 const params = new URLSearchParams(location.search);
 const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
 const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실' };
@@ -108,15 +109,17 @@ function parseGlb(buf) {
 }
 
 async function load() {
-  const [buf, data, , , , structBuf] = await Promise.all([
+  const [buf, data, , , , structBuf, coll] = await Promise.all([
     fetchModel(),
     fetch(DATA_URL).then((r) => r.json()).catch(() => ({})),
     fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}),
     fetch(LOADING_URL).then((r) => r.json()).then((j) => { loading = { ...loading, ...j }; }).catch(() => {}),
     fetch(ARTIFACTS_URL).then((r) => r.json()).then((j) => { artifacts = j.items || []; }).catch(() => {}),
     fetchModel(STRUCT_MODEL_URL, () => {}).catch((e) => { console.warn('structure model', e); return null; }),
+    fetch(COLLECTION_URL).then((r) => r.json()).catch(() => null),
   ]);
   rooms = data;
+  if (coll) useCollection(coll);
 
   setMsg('3D 형상 만드는 중…');
   const { gltf, acc } = parseGlb(buf);
@@ -160,6 +163,7 @@ async function load() {
   }
   storeys.sort((a, b) => a.id - b.id);
   if (structBuf) addStructure(structBuf);
+  buildSlots();
 
   if (SCREEN) explode(root);
   fitCamera(root);
@@ -315,6 +319,7 @@ function showFloor(key) {
   const s = storeys[idx];
   if (!SCREEN) $('subtitle').textContent = s ? `${s.name} · ${heatOn ? '보관실별 수장 현황' : '실을 터치해 보세요'}` : 'BIM 기반 3D 건물 지도';
   if (selected && !isSpaceVisible(selected)) closeCard();
+  drawDeposits();
 }
 
 function isVisible(o) {
@@ -430,7 +435,7 @@ function selectSpace(eid) {
     body.appendChild(grid);
     if (d.items?.length) {
       const chips = document.createElement('div'); chips.className = 'chips';
-      for (const [n, c] of d.items) { const sp = document.createElement('span'); sp.textContent = `${n} ${c.toLocaleString('ko-KR')}`; chips.appendChild(sp); }
+      for (const [n, c] of d.items) { const sp = document.createElement('span'); sp.textContent = `${n} ${c.toLocaleString('ko-KR')}`; if (catColor[n]) sp.style.borderColor = catColor[n]; chips.appendChild(sp); }
       for (const [code, c] of Object.entries(lv?.items || {})) {
         const a = artifactByCode(code); if (!a) continue;
         const sp = document.createElement('span'); sp.className = 'new'; sp.textContent = `${a.icon} ${a.name} ${c}`; chips.appendChild(sp);
@@ -541,6 +546,89 @@ $('guideOk').addEventListener('click', () => {
   $('guide').hidden = true;
   try { localStorage.setItem('guideSeen', '1'); } catch {}
 });
+
+// ---------- shelves: where stored artifacts go ----------
+// collection.json comes from the IFC: every shelf with its board heights, and the artifacts already on them.
+// Each board is cut into slots; slots under an existing artifact are taken. The n-th audience deposit in a room
+// goes to the room's n-th free slot, so every phone draws the same shelves from the same shared counts.
+let collection = null;
+const catColor = {};
+const SLOT_W = 0.3;
+function useCollection(c) {
+  collection = c;
+  for (const k of c.categories) catColor[k.name] = k.color;
+  // what is already on the shelves becomes the room's starting stock
+  const per = {};
+  for (const a of c.placed) if (a.room) (per[a.room] ||= {})[a.cat] = (per[a.room][a.cat] || 0) + 1;
+  for (const [num, cats] of Object.entries(per)) {
+    const r = (rooms[num] ||= {});
+    r.items = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+    r.count = r.items.reduce((t, [, n]) => t + n, 0);
+  }
+}
+const slotsByRoom = new Map(); // num -> [{x, y, z, w, d, h}]
+function buildSlots() {
+  if (!collection) return;
+  const byRoom = new Map();
+  for (const sh of collection.shelves) if (sh.room) (byRoom.get(sh.room) || byRoom.set(sh.room, []).get(sh.room)).push(sh);
+  for (const [num, list] of byRoom) {
+    const floorY = Math.min(...list.map((sh) => sh.mn[1]));
+    const slots = [];
+    list.forEach((sh) => {
+      const alongX = sh.mx[0] - sh.mn[0] >= sh.mx[2] - sh.mn[2];
+      const len = alongX ? sh.mx[0] - sh.mn[0] : sh.mx[2] - sh.mn[2];
+      const depth = alongX ? sh.mx[2] - sh.mn[2] : sh.mx[0] - sh.mn[0];
+      const n = Math.max(1, Math.floor(len / SLOT_W));
+      const tiers = sh.tiers.slice();
+      tiers.forEach((h, ti) => {
+        const clear = (tiers[ti + 1] ?? sh.mx[1]) - h; // free height above this board
+        for (let k = 0; k < n; k++) {
+          const t = (k + 0.5) / n;
+          const x = alongX ? sh.mn[0] + t * len : (sh.mn[0] + sh.mx[0]) / 2;
+          const z = alongX ? (sh.mn[2] + sh.mx[2]) / 2 : sh.mn[2] + t * len;
+          const taken = collection.placed.some((a) => a.room === num && a.mn[1] < h + 0.15 && a.mx[1] > h && x > a.mn[0] - 0.05 && x < a.mx[0] + 0.05 && z > a.mn[2] - 0.05 && z < a.mx[2] + 0.05);
+          if (!taken && clear > 0.12) slots.push({ x, y: h, z, alongX, w: Math.min(len / n, SLOT_W) * 0.85, d: depth * 0.8, h: Math.min(clear - 0.04, 0.3), eye: Math.abs(h - floorY - 1.2) });
+        }
+      });
+    });
+    // fill the top boards first: the 3D view looks down on the shelves, so those are the ones people can see
+    slots.sort((a, b) => b.y - a.y || a.x - b.x || a.z - b.z);
+    slotsByRoom.set(num, slots);
+  }
+}
+const depositGroup = new THREE.Group();
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const catMats = {};
+const catMat = (cat) => catMats[cat] ||= new THREE.MeshLambertMaterial({ color: catColor[cat] || '#619e75', emissive: catColor[cat] || '#619e75', emissiveIntensity: 0.25 });
+// weight class (team table): <1 kg tiny, 1–5 small, 5–20 medium, 20+ large
+const sizeFor = (kg) => (kg < 1 ? 0.6 : kg < 5 ? 0.75 : kg < 20 ? 0.9 : 1);
+function drawDeposits() {
+  if (!slotsByRoom.size) return;
+  if (!depositGroup.parent && storeys.length) modelRoot.add(depositGroup);
+  depositGroup.clear();
+  for (const [num, r] of Object.entries(live.rooms)) {
+    const slots = slotsByRoom.get(num);
+    const sp = [...spaces.values()].find((x) => x.num === num);
+    if (!slots || !sp) continue;
+    const st = storeys.find((x) => x.id === sp.storeyId);
+    let i = 0;
+    for (const code of Object.keys(r.items || {}).sort()) {
+      const a = artifactByCode(code);
+      for (let n = 0; n < r.items[code] && i < slots.length; n++, i++) {
+        const sl = slots[i], k = sizeFor(a?.weightKg ?? 4);
+        const m = new THREE.Mesh(boxGeo, catMat(a?.cat));
+        m.scale.set((sl.alongX ? sl.w : sl.d) * k, sl.h * k, (sl.alongX ? sl.d : sl.w) * k);
+        m.position.set(sl.x, sl.y + (sl.h * k) / 2, sl.z);
+        m.position.y += st?.group.position.y || 0; // exploded floors on the presenter screen
+        m.userData.deposit = num;
+        depositGroup.add(m);
+      }
+    }
+  }
+  // deposits follow floor visibility like everything else
+  for (const m of depositGroup.children) { const sp = [...spaces.values()].find((x) => x.num === m.userData.deposit); m.visible = !!sp && isVisible(sp.mesh); }
+}
+const freeSlots = (num) => Math.max(0, (slotsByRoom.get(num)?.length || 0) - (live.rooms[num]?.count || 0));
 
 // ---------- slab load of a vault ----------
 // cap = max allowable floor load (Robot result, design rebar ratio) × floor area; used = racks + stored artifacts
@@ -656,7 +744,9 @@ function openArtifact(a) {
   const ph = el('div', 'ph');
   if (a.photo) { const img = el('img'); img.src = a.photo; img.alt = a.name; ph.appendChild(img); } else ph.textContent = a.icon;
   const info = el('div');
-  info.append(el('h2', null, a.name), el('div', 'meta', `${a.era} · ${a.material} · 카드 ${a.code}`), el('div', 'meta', `무게(포장 포함) 약 ${a.weightKg} kg`));
+  const wc = a.weightKg < 1 ? '초소형' : a.weightKg < 5 ? '소형' : a.weightKg < 20 ? '중형' : a.weightKg < 50 ? '대형' : '중량';
+  info.append(el('h2', null, a.name), el('div', 'meta', `${a.era} · ${a.cat || a.material} · 카드 ${a.code}`), el('div', 'meta', `${wc} 유물 · 포장 포함 약 ${a.weightKg} kg`));
+  if (catColor[a.cat]) ph.style.boxShadow = `inset 0 0 0 4px ${catColor[a.cat]}`;
   const head = el('div', 'art');
   head.append(ph, info);
   const envBox = el('div', 'env', `권장 보관: ${ENV[a.env]} — ${ENV_WHY[a.env]}`);
@@ -728,10 +818,15 @@ function openConfirm(eid) {
 
   const L = roomLoad(s.num, s.area);
   let blocked = false;
+  if (slotsByRoom.has(s.num)) {
+    const free = freeSlots(s.num);
+    blocked = free <= 0;
+    body.appendChild(el('div', free > 0 ? 'env' : 'env bad', free > 0 ? `🗄 선반 빈 칸 ${free.toLocaleString('ko-KR')}개 · 수장하면 선반 맨 윗단부터 채워져요` : '선반에 빈 칸이 없어요. 다른 보관실을 골라주세요'));
+  }
   if (L) {
     const after = L.usedT + a.weightKg / 1000;
     const pct = (x) => (L.capT > 0 ? (x / L.capT) * 100 : Infinity);
-    blocked = after > L.capT;
+    blocked = blocked || after > L.capT;
     const st = blocked ? 'over' : pct(after) >= 80 ? 'warn' : 'ok';
     const box = el('div', 'gauge-box');
     const top = el('div', 'g-top');
@@ -812,6 +907,7 @@ function onLive(state) {
   const tag = liveTag();
   if (live.total > prev.total) { tag.classList.remove('bump'); void tag.offsetWidth; tag.classList.add('bump'); }
   paintSpaces();
+  drawDeposits();
   if (selected && cardMode === 'room' && !$('card').hidden) selectSpace(selected);
   if (SCREEN) drawBoard(prev);
 }
@@ -852,7 +948,7 @@ function drawBoard(prev) {
   }
 }
 
-window.__viewer = { camera, spaces, THREE, storeys, get live() { return live; } };
+window.__viewer = { camera, controls, spaces, THREE, storeys, depositGroup, slotsByRoom, get live() { return live; } };
 load().catch((err) => {
   console.error(err);
   setMsg(`모델을 불러오지 못했어요: ${err.message}`);
