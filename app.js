@@ -756,12 +756,18 @@ function drawDeposits() {
 }
 const freeSlots = (num) => Math.max(0, (slotsByRoom.get(num)?.length || 0) - (live.rooms[num]?.next || 0));
 // shelf capacity of a room: Revit artifacts + audience artifacts, out of every slot on its shelves
+// weight on the shelves vs what the shelves can hold (boards × assumed load per board, data/loading.json boardKg)
+// the audience check itself still only needs a free slot
+const boardsByRoom = {};
 function capacity(num) {
-  const placed = placedByRoom[num] || 0;
-  const cap = placed + (slotsByRoom.get(num)?.length || 0);
-  const used = placed + (live.rooms[num]?.count || 0);
-  return { cap, used, pct: cap ? Math.min(100, (used / cap) * 100) : 0 };
+  if (!(num in boardsByRoom)) boardsByRoom[num] = (collection?.shelves || []).filter((sh) => sh.room === num).reduce((t, sh) => t + sh.tiers.length, 0);
+  const capKg = boardsByRoom[num] * (loading.boardKg || 100);
+  const baseKg = (rooms[num]?.items || []).reduce((t, [n, c]) => t + c * (loading.unitKg[n] ?? loading.defaultKg), 0);
+  const addKg = live.rooms[num]?.kg || 0;
+  const usedKg = baseKg + addKg;
+  return { capKg, usedKg, addKg, pct: capKg ? Math.min(100, (usedKg / capKg) * 100) : 0 };
 }
+const kg = (v) => `${Math.round(v).toLocaleString('ko-KR')} kg`;
 const visibleDeposits = (num) => live.deposits.filter((d) => !num || d.room === num);
 const shownName = (d) => (d.hidden ? '(가려진 이름)' : `'${d.name}'`);
 const shownWho = (d) => (d.hidden ? '' : `${d.researcher} 연구원`);
@@ -1223,9 +1229,10 @@ function capBar(num) {
   const c = capacity(num);
   const box = el('div', 'cap-box');
   const top = el('div', 'cap-top');
-  top.append(el('span', null, '선반 사용'), el('b', null, `${c.pct.toFixed(1)}% · ${c.used.toLocaleString('ko-KR')}/${c.cap.toLocaleString('ko-KR')}칸`));
+  top.append(el('span', null, c.capKg ? `최대 ${kg(c.capKg)} 중` : '적재 무게'), el('b', null, c.capKg ? `${kg(c.usedKg)} 수장 · ${c.pct.toFixed(1)}%` : `${kg(c.usedKg)} 수장 (모델에 선반 없음)`));
   const bar = el('div', 'cap-bar'); const fill = el('i'); fill.style.width = `${c.pct}%`; bar.appendChild(fill);
   box.append(top, bar);
+  if (c.addKg) box.appendChild(el('div', 'cap-add', `오늘 청중이 +${kg(c.addKg)} 수장`));
   return box;
 }
 function recentList(num, n = 4) {
@@ -1380,7 +1387,7 @@ function drawBoard(prev, fresh) {
     const c = capacity(s.num);
     const r = el('div', 'b-row' + (hot ? ' hot' : ''));
     const nm = el('div', 'b-name');
-    nm.append(el('b', null, roomLabel(s)), el('span', null, `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${ENV[rooms[s.num].env] || ''}`));
+    nm.append(el('b', null, roomLabel(s)), el('span', null, `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${c.capKg ? `${kg(c.usedKg)} / ${kg(c.capKg)}` : '모델에 선반 없음'}`));
     const cnt = el('div', 'b-count', `+${n}`);
     const g = el('div', 'b-gauge'); const fill = el('i'); fill.style.width = `${c.pct}%`; g.appendChild(fill);
     const pct = el('div', 'b-pct', `${c.pct.toFixed(1)}%`);
@@ -1395,7 +1402,7 @@ function drawBoard(prev, fresh) {
     line.textContent = `${a?.icon || '📦'} ${d.hidden ? '(가려진 이름)을' : `${d.researcher} 연구원이 '${d.name}'${eulReul(d.name)}`} ${roomLabel(spaceByNum(d.room) || { name: d.room })}에 수장`;
     recent.appendChild(line);
   }
-  const foot = el('div', 'b-foot', store?.mode === 'local' ? '공유 저장소 미연결 · 이 기기 기록만 표시' : '휴대폰에서 수장하면 바로 반영돼요 · 주황 막대 = 선반 사용률');
+  const foot = el('div', 'b-foot', store?.mode === 'local' ? '공유 저장소 미연결 · 이 기기 기록만 표시' : `휴대폰에서 수장하면 바로 반영돼요 · 주황 막대 = 최대 적재 무게 대비 수장 무게 (선반 1단 ${loading.boardKg || 100} kg 가정)`);
   b.replaceChildren(head, rows, recent, foot);
   clearTimeout(drawBoard.t);
   if ([...bumped.values()].some((t) => now - t < 2500)) drawBoard.t = setTimeout(() => drawBoard(live, []), 2600); // let the highlight fade
