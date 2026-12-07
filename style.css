@@ -290,7 +290,7 @@ body.clean .btn{border-radius:12px;font-weight:600}
 body.clean .btn.primary,body.clean .btn.rec{background:var(--ink)!important;color:#fff!important}
 /* route sim: a quiet caption + progress line */
 body.clean .sim-bar{display:block;position:absolute;left:0;right:0;top:0;height:3px;background:#0000000d}
-body.clean .sim-bar i{display:block;height:100%;width:0;background:var(--orange)}
+body.clean .sim-bar i{display:block;height:100%;width:0;background:#e02424}
 body.clean .sim-top{background:#ffffffeb;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px 14px 10px 64px;backdrop-filter:blur(8px)}
 body.clean .sim-top b{font-size:13px;font-weight:600;color:var(--quiet)}
 body.clean .sim-top span{font-size:15px;font-weight:700;color:var(--ink)}

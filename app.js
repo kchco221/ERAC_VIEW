@@ -14,7 +14,7 @@ const params = new URLSearchParams(location.search);
 const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
 const DEMO = params.has('demo');     // presenter screen also plays the artifact routes (when 채현 demonstrates)
 const ADMIN = params.has('admin');
-const CLEAN = params.has('clean');   // design draft (12/7): quieter colours, thin route, no red columns
+const CLEAN = !params.has('classic'); // clean look is the default since 12/7 (채현); ?classic shows the old colours
 if (CLEAN) document.body.classList.add('clean');   // reset / hide names / delete deposits
 const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '유기물 보관실' };
 const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요', organic: '목재·종이 같은 유기물 유물은 2층 유기물시료보관실에 따로 보관해요' };
@@ -772,8 +772,8 @@ const shownWho = (d) => (d.hidden ? '' : `${d.researcher} 연구원`);
 // Drawn on top of everything (no depth test) so the route reads through walls.
 const trips = [];
 const arriving = new Set(); // deposit ids whose artifact waits until the cart arrives
-const routeMat = new THREE.MeshBasicMaterial({ color: CLEAN ? 0x15181d : 0xff7a1a, depthTest: false, transparent: true, opacity: CLEAN ? 0.7 : 0.85 });
-const cartMat = new THREE.MeshBasicMaterial({ color: CLEAN ? 0xff6a13 : 0xd9480f, depthTest: false, transparent: true });
+const routeMat = new THREE.MeshBasicMaterial({ color: 0xe02424, depthTest: false, transparent: true, opacity: 0.9 }); // route in red (채현 12/7)
+const cartMat = new THREE.MeshBasicMaterial({ color: CLEAN ? 0xe02424 : 0xd9480f, depthTest: false, transparent: true });
 const cartGeo = CLEAN ? new THREE.CylinderGeometry(0.42, 0.42, 0.12, 32).translate(0, 0.06, 0) : new THREE.BoxGeometry(0.9, 0.5, 0.6).translate(0, 0.25, 0);
 function elevatorXZ() {
   const e = [...spaces.values()].find((x) => /화물용\s*ELEV/i.test(x.name));
@@ -834,7 +834,7 @@ function startTrip(dep, done, opts = {}) {
     const path = new THREE.CurvePath();
     for (let i = from + 1; i <= to; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1e-6) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
     if (!path.curves.length) return new THREE.Group();
-    const m = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 16), CLEAN ? (SCREEN ? 0.1 : 0.07) : SCREEN ? 0.22 : 0.15, 6, false), routeMat);
+    const m = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 16), CLEAN ? (SCREEN ? 0.14 : 0.1) : SCREEN ? 0.22 : 0.15, 6, false), routeMat);
     m.renderOrder = 20;
     return m;
   };
