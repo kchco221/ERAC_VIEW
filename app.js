@@ -241,6 +241,8 @@ function addSite(buf) {
   siteRoot = new THREE.Group();
   const mats = gltf.materials.map((m) => {
     const [r, g, b] = m.pbrMetallicRoughness.baseColorFactor;
+    const earth = Math.abs(r - 0.38) < 0.03 && Math.abs(g - 0.29) < 0.03 && Math.abs(b - 0.24) < 0.03; // Revit 'Earth' = the ground itself
+    if (earth) return new THREE.MeshLambertMaterial({ color: CLEAN ? 0xc3d1b4 : 0x8fb07a, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }); // muted green (채현 12/7)
     const c = new THREE.Color(r, g, b);
     if (CLEAN) c.lerp(new THREE.Color(0xf0f0ec), 0.7); // keep the Revit material hues, but quiet
     return new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
