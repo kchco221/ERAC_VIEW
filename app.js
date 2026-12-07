@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createStore, LIMITS } from './store.js';
 
-const MODEL_URL = 'model/building.glb.gz'; // made from the Revit IFC by tools/ifc_to_web.mjs
+const MODEL_URL = 'model/building.glb.gz?v=1207b'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
 const DATA_URL = 'data/rooms.json';
 const STRUCT_URL = 'data/structure.json';
 const LOADING_URL = 'data/loading.json';
 const ARTIFACTS_URL = 'data/artifacts.json';
-const COLLECTION_URL = 'model/collection.json';
+const COLLECTION_URL = 'model/collection.json?v=1207b';
 const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact family meshes (tools/artifacts_to_web.mjs) // shelves (tier heights) and artifacts already placed in the Revit model
 const params = new URLSearchParams(location.search);
 const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
@@ -631,19 +631,22 @@ function buildSlots() {
     const floorY = Math.min(...list.map((sh) => sh.mn[1]));
     const slots = [];
     list.forEach((sh) => {
+      // shelf frame: centre, turn, length, depth (older collection.json: axis-aligned box)
       const alongX = sh.mx[0] - sh.mn[0] >= sh.mx[2] - sh.mn[2];
-      const len = alongX ? sh.mx[0] - sh.mn[0] : sh.mx[2] - sh.mn[2];
-      const depth = alongX ? sh.mx[2] - sh.mn[2] : sh.mx[0] - sh.mn[0];
+      const ang = sh.ang ?? (alongX ? 0 : Math.PI / 2);
+      const len = sh.len ?? (alongX ? sh.mx[0] - sh.mn[0] : sh.mx[2] - sh.mn[2]);
+      const depth = sh.dep ?? (alongX ? sh.mx[2] - sh.mn[2] : sh.mx[0] - sh.mn[0]);
+      const [cx, cz] = sh.c ?? [(sh.mn[0] + sh.mx[0]) / 2, (sh.mn[2] + sh.mx[2]) / 2];
+      const ux = Math.cos(ang), uz = Math.sin(ang);
       const n = Math.max(1, Math.floor(len / SLOT_W));
       const tiers = sh.tiers.slice();
       tiers.forEach((h, ti) => {
         const clear = (tiers[ti + 1] ?? sh.mx[1]) - h; // free height above this board
         for (let k = 0; k < n; k++) {
-          const t = (k + 0.5) / n;
-          const x = alongX ? sh.mn[0] + t * len : (sh.mn[0] + sh.mx[0]) / 2;
-          const z = alongX ? (sh.mn[2] + sh.mx[2]) / 2 : sh.mn[2] + t * len;
+          const off = ((k + 0.5) / n - 0.5) * len;
+          const x = cx + ux * off, z = cz + uz * off;
           const taken = collection.placed.some((a) => a.room === num && a.mn[1] < h + 0.15 && a.mx[1] > h && x > a.mn[0] - 0.05 && x < a.mx[0] + 0.05 && z > a.mn[2] - 0.05 && z < a.mx[2] + 0.05);
-          if (!taken && clear > 0.12) slots.push({ x, y: h, z, alongX, w: Math.min(len / n, SLOT_W) * 0.85, d: depth * 0.8, h: Math.min(clear - 0.04, 0.3), tier: ti + 1 });
+          if (!taken && clear > 0.12) slots.push({ x, y: h, z, rot: ang, w: Math.min(len / n, SLOT_W) * 0.85, d: depth * 0.8, h: Math.min(clear - 0.04, 0.3), tier: ti + 1 });
         }
       });
     });
@@ -675,6 +678,7 @@ function readArtifactMeshes(buf) {
 const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); // fallback, bottom-centred like the family meshes
 const storeyOfY = (y) => storeys.reduce((b, s) => (y >= s.elevation - 0.3 ? s : b), storeys[0]);
 
+const shelfAt = (p) => collection.shelves.find((sh) => p.x >= sh.mn[0] - 0.05 && p.x <= sh.mx[0] + 0.05 && p.z >= sh.mn[2] - 0.05 && p.z <= sh.mx[2] + 0.05 && p.y >= sh.mn[1] - 0.1 && p.y <= sh.mx[1]);
 // artifacts already on the shelves in the Revit model: one instanced mesh per storey × type × colour
 function drawPlaced() {
   if (!collection || !storeys.length) return;
@@ -695,8 +699,12 @@ function drawPlaced() {
       if (shape) {
         const [sx, , sz] = shape.size;
         // the placed bounding box tells which way the family is turned (0° or 90°)
-        const turned = Math.abs(d[0] - sz) + Math.abs(d[2] - sx) < Math.abs(d[0] - sx) + Math.abs(d[2] - sz);
-        q.setFromAxisAngle(up, turned ? Math.PI / 2 : 0);
+        const sh = shelfAt(pos);
+        if (sh?.ang != null) q.setFromAxisAngle(up, -sh.ang); // square to the shelf it stands on
+        else {
+          const turned = Math.abs(d[0] - sz) + Math.abs(d[2] - sx) < Math.abs(d[0] - sx) + Math.abs(d[2] - sz);
+          q.setFromAxisAngle(up, turned ? Math.PI / 2 : 0);
+        }
         const k = d[1] / shape.size[1] || 1;
         scale = new THREE.Vector3(k, k, k);
       } else {
@@ -724,7 +732,7 @@ function drawDeposits() {
     const a = artifactByCode(dep.code);
     const shape = artGeo[a?.model];
     const mine = dep.dev === myId();
-    const fx = sl.alongX ? sl.w : sl.d, fz = sl.alongX ? sl.d : sl.w; // free space in the slot
+    const fx = sl.w, fz = sl.d; // free space in the slot, in the shelf's own axes
     let m;
     if (shape) {
       // real size, shrunk only when it does not fit the slot (a big vase on a low board)
@@ -739,6 +747,7 @@ function drawDeposits() {
       m.scale.set(fx * k, sl.h * k, fz * k);
     }
     m.position.set(sl.x, sl.y + (st?.group.position.y || 0), sl.z); // + exploded floors on the presenter screen
+    m.rotation.y = -(sl.rot || 0); // square to the shelf
     m.userData = { deposit: dep.room, key: dep.id, dep, hold: arriving.has(dep.id) || (holdSince && mine && dep.at >= holdSince - 5000) };
     depositGroup.add(m);
   }

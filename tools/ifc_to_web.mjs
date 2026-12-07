@@ -111,7 +111,30 @@ const CATS = [
 const catOf = (name) => CATS.find(([, , re]) => re.test(name));
 const SHELF_COLOR = hex(0x9aa3ad);
 const shelves = [], placed = [];
-function tiersOf(parts, mn, mx) {
+// footprint as a turned rectangle (min-area over 0–90°): shelves stand square to their room, and some wings are turned
+function frameOf(parts) {
+  const pts = [];
+  for (const p of parts) for (let i = 0; i < p.pos.length; i += 3) pts.push(p.pos[i], p.pos[i + 2]);
+  let best = null;
+  for (let d = 0; d < 90; d += 0.25) {
+    const a = (d * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      const u = pts[i] * c + pts[i + 1] * s, v = -pts[i] * s + pts[i + 1] * c;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    if (!best || area < best.area - 1e-6) best = { a, area, u0, u1, v0, v1 };
+  }
+  const { a, u0, u1, v0, v1 } = best, c = Math.cos(a), s = Math.sin(a);
+  const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+  const cx = uc * c - vc * s, cz = uc * s + vc * c;
+  // the long side is the shelf's length
+  return u1 - u0 >= v1 - v0
+    ? { c: [cx, cz], ang: a, len: u1 - u0, dep: v1 - v0 }
+    : { c: [cx, cz], ang: a + Math.PI / 2, len: v1 - v0, dep: u1 - u0 };
+}
+function tiersOf(parts, mn, mx, foot) {
   // heights where a lot of upward-facing area sits = shelf boards
   const area = new Map();
   for (const p of parts) for (let i = 0; i < p.idx.length; i += 3) {
@@ -124,14 +147,24 @@ function tiersOf(parts, mn, mx) {
     const h = Math.round(((P[a + 1] + P[b + 1] + P[c + 1]) / 3) * 50) / 50; // 2 cm bins
     area.set(h, (area.get(h) || 0) + l / 2);
   }
-  const foot = (mx[0] - mn[0]) * (mx[2] - mn[2]);
   return [...area].filter(([h, a]) => a > foot * 0.4 && h < mx[1] - 0.05).map(([h]) => h).sort((a, b) => a - b)
     .filter((h, i, arr) => i === 0 || h - arr[i - 1] > 0.12);
 }
-function shelfParts(mn, mx, tiers) {
-  const t = 0.03, list = [];
-  for (const x of [mn[0], mx[0] - t]) for (const z of [mn[2], mx[2] - t]) list.push(boxPart([x, mn[1], z], [x + t, mx[1], z + t], SHELF_COLOR));
-  for (const h of tiers) list.push(boxPart([mn[0], h - 0.02, mn[2]], [mx[0], h, mx[2]], SHELF_COLOR));
+// a box given in the shelf's own axes (u along, v across), turned into place
+function turnedBox(f, u0, u1, y0, y1, v0, v1, color) {
+  const part = boxPart([u0, y0, v0], [u1, y1, v1], color);
+  const c = Math.cos(f.ang), s = Math.sin(f.ang);
+  for (const arr of [part.pos, part.nor]) for (let i = 0; i < arr.length; i += 3) {
+    const u = arr[i], v = arr[i + 2];
+    arr[i] = u * c - v * s; arr[i + 2] = u * s + v * c;
+    if (arr === part.pos) { arr[i] += f.c[0]; arr[i + 2] += f.c[1]; }
+  }
+  return part;
+}
+function shelfParts(f, mn, mx, tiers) {
+  const t = 0.03, L = f.len / 2, D = f.dep / 2, list = [];
+  for (const u of [-L, L - t]) for (const v of [-D, D - t]) list.push(turnedBox(f, u, u + t, mn[1], mx[1], v, v + t, SHELF_COLOR));
+  for (const h of tiers) list.push(turnedBox(f, -L, L, h - 0.02, h, -D, D, SHELF_COLOR));
   return [mergeParts(list, SHELF_COLOR)];
 }
 function take(mesh) {
@@ -169,9 +202,10 @@ function take(mesh) {
   let role = null;
   if (!ALIGN && type === WebIFC.IFCFURNITURE && /^Shelving/i.test(otype)) {
     const [mn, mx] = bounds(parts);
-    const tiers = tiersOf(parts, mn, mx);
-    shelves.push({ mn, mx, tiers });
-    parts.splice(0, parts.length, ...shelfParts(mn, mx, tiers));
+    const f = frameOf(parts);
+    const tiers = tiersOf(parts, mn, mx, f.len * f.dep);
+    shelves.push({ mn, mx, tiers, f });
+    parts.splice(0, parts.length, ...shelfParts(f, mn, mx, tiers));
     role = 'shelf';
   } else if (!ALIGN && type === WebIFC.IFCBUILDINGELEMENTPROXY && /^ERAC_|골격|두개골|경골/.test(otype)) {
     const [mn, mx] = bounds(parts);
@@ -329,7 +363,7 @@ const roomAt = (mn, mx) => {
 };
 const r2 = (v) => v.map((x) => +x.toFixed(3));
 if (!ALIGN) {
-  const shelfOut = shelves.map((sh) => ({ room: roomAt(sh.mn, sh.mx), mn: r2(sh.mn), mx: r2(sh.mx), tiers: sh.tiers.map((h) => +h.toFixed(3)) }));
+  const shelfOut = shelves.map((sh) => ({ room: roomAt(sh.mn, sh.mx), mn: r2(sh.mn), mx: r2(sh.mx), tiers: sh.tiers.map((h) => +h.toFixed(3)), c: r2(sh.f.c), ang: +sh.f.ang.toFixed(4), len: +sh.f.len.toFixed(3), dep: +sh.f.dep.toFixed(3) }));
   const placedOut = placed.map((a) => ({ room: roomAt(a.mn, a.mx), name: a.name, type: a.type, cat: a.cat, mn: r2(a.mn), mx: r2(a.mx) }));
   fs.writeFileSync(path.join(outDir, 'collection.json'), JSON.stringify({ categories: CATS.map(([n, c]) => ({ name: n, color: '#' + c.toString(16).padStart(6, '0') })), shelves: shelfOut, placed: placedOut }));
   const per = {};
