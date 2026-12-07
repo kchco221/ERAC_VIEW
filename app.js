@@ -188,7 +188,7 @@ async function load() {
   drawPlaced();
 
   if (SCREEN) explode(root);
-  fitCamera(root);
+  fitCamera(root, undefined, START_DIR, 0.95);
   buildFloorButtons();
   setMsg('참여 현황 연결 중…');
   store = await createStore({ onChange: onLive });
@@ -316,6 +316,8 @@ function makeLabel(text, geo) {
 }
 
 
+// opening view: from the entrance side, looking down a little (채현 12/7)
+const START_DIR = new THREE.Vector3(-0.8, 0.75, -1.25);
 function fitCamera(obj, box = new THREE.Box3().setFromObject(obj), dir = new THREE.Vector3(1, 0.9, 1.15), tight = 1) {
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
@@ -367,7 +369,7 @@ function buildFloorButtons() {
 
 // look down on one floor: frame its rooms from a steeper angle
 function frameFloor(key) {
-  if (key === 'all') return fitCamera(modelRoot);
+  if (key === 'all') return fitCamera(modelRoot, undefined, START_DIR, 0.95);
   const box = new THREE.Box3();
   for (const s of spaces.values()) if (String(s.storeyId) === key) { s.mesh.geometry.computeBoundingBox(); box.union(s.mesh.geometry.boundingBox.clone().applyMatrix4(s.mesh.matrixWorld)); }
   if (!box.isEmpty()) fitCamera(null, box, new THREE.Vector3(0.55, 1.5, 0.8), 0.8);
