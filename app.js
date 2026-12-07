@@ -565,11 +565,18 @@ const catColor = {};
 const SLOT_W = 0.3;
 const placedByRoom = {}; // num -> artifacts already on the shelves in the Revit model
 // rooms with no IfcSpace geometry get a box from rooms.json (the shelves' footprint); what stands inside belongs to it
+function inPoly(x, z, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
 function virtualRoomAt(x, y, z) {
   for (const [num, r] of Object.entries(rooms)) {
-    if (!r?.box) continue;
-    const [[x0, z0], [x1, z1]] = r.box;
-    if (Math.abs(y - r.floor) < 1.6 && x >= x0 && x <= x1 && z >= z0 && z <= z1) return num;
+    if (!r?.poly) continue;
+    if (Math.abs(y - r.floor) < 1.6 && inPoly(x, z, r.poly)) return num;
   }
   return null;
 }
@@ -589,13 +596,14 @@ function useCollection(c) {
     placedByRoom[num] = r.count;
   }
 }
-// box-shaped stand-in for a storage room the IFC has no geometry for
+// stand-in for a storage room the IFC has no geometry for: a prism on the room's outline (lined up with the walls)
 function addVirtualRooms() {
   for (const [num, r] of Object.entries(rooms)) {
-    if (!r?.box) continue;
+    if (!r?.poly) continue;
     const st = storeys.reduce((b, s) => (Math.abs(s.elevation - r.floor) < Math.abs(b.elevation - r.floor) ? s : b), storeys[0]);
-    const [[x0, z0], [x1, z1]] = r.box, h = 2.6;
-    const bg = new THREE.BoxGeometry(x1 - x0, h, z1 - z0).translate((x0 + x1) / 2, r.floor + h / 2, (z0 + z1) / 2);
+    const h = 2.6;
+    const shape = new THREE.Shape(r.poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+    const bg = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, r.floor, 0);
     const key = `v:${num}`;
     const obj = new THREE.Mesh(bg, spaceIdle());
     obj.userData = { eid: key, type: SPACE };
@@ -603,7 +611,8 @@ function addVirtualRooms() {
     const edge = new THREE.LineSegments(new THREE.EdgesGeometry(bg), new THREE.LineBasicMaterial({ color: 0x1b5fc1 }));
     edge.visible = false;
     obj.add(edge, makeLabel(r.name, bg));
-    spaces.set(key, { num, name: r.name, storeyId: st.id, mesh: obj, edge, area: (x1 - x0) * (z1 - z0), virtual: true });
+    const area = Math.abs(r.poly.reduce((t, [x, z], i) => { const [x2, z2] = r.poly[(i + 1) % r.poly.length]; return t + x * z2 - x2 * z; }, 0)) / 2;
+    spaces.set(key, { num, name: r.name, storeyId: st.id, mesh: obj, edge, area, virtual: true });
     st.group.add(obj);
   }
 }
@@ -761,6 +770,9 @@ function elevatorXZ() {
   const c = e.mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
   return [c.x, c.z];
 }
+// The route follows the team's Revit review (ERAC-review.html): 1F loading entrance → freight elevator → corridors → room.
+// A timetable of steps (drive, call, board, ride up, unload, drive), each with its own time, like the team's player.
+const SPEED_H = 4.2, SPEED_V = 2.2; // m/s on screen (sped up from real walking pace)
 function startTrip(dep, done, opts = {}) {
   const sp = spaceByNum(dep.room);
   const ev = elevatorXZ();
@@ -773,18 +785,50 @@ function startTrip(dep, done, opts = {}) {
   sp.mesh.geometry.computeBoundingBox();
   const rc = sp.mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
   const y1 = st1.elevation + st1.group.position.y + 0.3, yT = st.elevation + st.group.position.y + 0.3;
-  const pts = [
-    new THREE.Vector3(ev[0] - 9, y1, ev[1]),  // loading dock outside the west wall
-    new THREE.Vector3(ev[0], y1, ev[1]),      // into the freight elevator
-    new THREE.Vector3(ev[0], yT, ev[1]),      // up to the room's floor
-    new THREE.Vector3(rc.x, yT, rc.z),        // across to the room
-  ];
-  if (slot) pts.push(slot.position.clone().setY(yT), slot.position.clone()); // under the shelf, then up onto the slot
-  // route as a thick tube (WebGL lines are 1 px), so it reads on a phone and on the projector
-  const path = new THREE.CurvePath();
-  for (let i = 1; i < pts.length; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1e-6) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
-  const line = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 16), SCREEN ? 0.22 : 0.15, 6, false), routeMat);
-  line.renderOrder = 20;
+  const P = (xz, y) => new THREE.Vector3(xz[0], y, xz[1]);
+  const start = rooms._start?.route || [[ev[0] - 9, ev[1]], ev];
+  const lift = start[start.length - 1];
+  const corridor = rooms[dep.room]?.route?.slice(1) || [[rc.x, rc.z]];
+  // [point, step label, wait ms at the point]
+  const plan = [];
+  const go = (p, label, wait = 0) => plan.push({ p, label, wait });
+  go(P(start[0], y1), '적재 카트 출발', 500);
+  start.slice(1).forEach((xz) => go(P(xz, y1), '반입구 통로 이동'));
+  plan[plan.length - 1].wait = 700; plan[plan.length - 1].after = '승강기 호출 · 문 열림';
+  go(P(lift, yT), '승강기 상승', 700); plan[plan.length - 1].after = `${st.name} 도착 · 문 열림`;
+  corridor.forEach((xz) => go(P(xz, yT), '복도로 보관실 이동'));
+  if (slot) { go(slot.position.clone().setY(yT), '선반 앞 정차', 300); go(slot.position.clone(), '선반에 올리는 중'); }
+  // segments with times
+  const segs = [];
+  let tAcc = 0;
+  const add = (a, b, label, dur) => { segs.push({ a, b, label, t0: tAcc, dur }); tAcc += dur; };
+  plan.forEach((q, i) => {
+    if (i > 0) {
+      const a = plan[i - 1].p, b = q.p;
+      const dur = Math.abs(a.y - b.y) > 0.5 ? (Math.abs(b.y - a.y) / SPEED_V) * 1000 + 800 : Math.max(250, (a.distanceTo(b) / SPEED_H) * 1000);
+      add(a, b, q.label, dur);
+    }
+    if (q.wait) add(q.p, q.p, q.after || q.label, q.wait);
+  });
+  const k = Math.min(1, 15000 / tAcc); // keep it under ~15 s
+  segs.forEach((g) => { g.t0 *= k; g.dur *= k; });
+  const total = tAcc * k;
+  const labels = [...new Set(segs.map((g) => g.label))];
+  segs.forEach((g) => { g.n = labels.indexOf(g.label); });
+  // three route pieces: on 1F, up the shaft, on the room's floor — the sim shows only the piece on the floor in view
+  const pts = plan.map((q) => q.p);
+  const iLift = start.length - 1;
+  const tube = (from, to) => {
+    const path = new THREE.CurvePath();
+    for (let i = from + 1; i <= to; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1e-6) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+    if (!path.curves.length) return new THREE.Group();
+    const m = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 16), SCREEN ? 0.22 : 0.15, 6, false), routeMat);
+    m.renderOrder = 20;
+    return m;
+  };
+  const line = new THREE.Group();
+  const legs = { low: tube(0, iLift), shaft: tube(iLift, iLift + 1), top: tube(iLift + 1, pts.length - 1) };
+  line.add(legs.low, legs.shaft, legs.top);
   const a = artifactByCode(dep.code);
   const cart = new THREE.Group();
   cart.scale.setScalar(SCREEN ? 2 : 1.4);
@@ -798,30 +842,49 @@ function startTrip(dep, done, opts = {}) {
   }
   cart.position.copy(pts[0]);
   modelRoot.add(line, cart);
-  const lens = pts.slice(1).map((p, i) => p.distanceTo(pts[i]));
-  const total = lens.reduce((t, x) => t + x, 0);
-  const trip = { key: dep.id, pts, lens, total, line, cart, t0: performance.now(), dur: Math.min(9000, (SCREEN ? 7000 : 6000) + total * 40), done, follow: opts.follow, onStep: opts.onStep, step: -1 };
+  const trip = { key: dep.id, segs, labels, line, legs, st1, st, shown: null, cart, t0: performance.now(), dur: total, done, follow: opts.follow, onStep: opts.onStep, step: -1 };
   trips.push(trip);
   return trip;
 }
-const followOffset = new THREE.Vector3(10, 13, 14);
+// steep enough to look over one floor's walls, close enough to see the cart
+const followOffset = new THREE.Vector3(6, 31, 16);
+// route sim: only the floor the cart is on (no ceiling, beams or labels), so other floors never get in the way
+function simFloor(t, st) {
+  t.shown = st;
+  storeys.forEach((s) => {
+    s.group.visible = s === st;
+    if (s !== st) return;
+    s.group.traverse((o) => {
+      if (o.isSprite) { o.visible = false; return; }
+      if (!o.isMesh) return;
+      if (o.userData.type === CEILING || o.userData.kind === 'beam') o.visible = false;
+      else if (o.userData.type === SPACE) o.visible = true;
+    });
+  });
+  t.legs.low.visible = st === t.st1;
+  t.legs.top.visible = st === t.st;
+  for (const m of depositGroup.children) { const sp = spaceByNum(m.userData.deposit); m.visible = !m.userData.hold && !!sp && isVisible(sp.mesh); }
+  $('simFloor').textContent = st.name;
+}
 function runTrips() {
   const now = performance.now();
   for (let i = trips.length - 1; i >= 0; i--) {
     const t = trips[i];
-    const k = Math.min(1, (now - t.t0) / t.dur);
-    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in-out
-    let d = e * t.total, j = 0;
-    while (j < t.lens.length - 1 && d > t.lens[j]) { d -= t.lens[j]; j++; }
-    t.cart.position.lerpVectors(t.pts[j], t.pts[j + 1], t.lens[j] ? Math.min(1, d / t.lens[j]) : 1);
-    if (t.onStep && j !== t.step) { t.step = j; t.onStep(j); }
-    if (t.follow) { // the camera rides along with the cart
+    const el = Math.min(t.dur, now - t.t0);
+    const g = t.segs.find((x) => el < x.t0 + x.dur) || t.segs[t.segs.length - 1];
+    const k = g.dur ? Math.min(1, (el - g.t0) / g.dur) : 1;
+    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    t.cart.position.lerpVectors(g.a, g.b, Math.abs(g.a.y - g.b.y) > 0.5 ? e : k);
+    if (t.onStep && g.n !== t.step) { t.step = g.n; t.onStep(g.n, t.labels); }
+    if (t.follow) { // the camera rides along with the cart, and the floor in view changes as it climbs
+      const cur = storeyOfY(t.cart.position.y - (t.st1.group.position.y || 0));
+      if (cur !== t.shown) simFloor(t, cur);
       controls.target.lerp(t.cart.position, 0.12);
       camera.position.lerp(t.cart.position.clone().add(followOffset), 0.06);
     }
-    if (k >= 1) {
+    if (now - t.t0 >= t.dur) {
       modelRoot.remove(t.line, t.cart);
-      t.line.geometry.dispose();
+      t.line.traverse((o) => o.geometry?.dispose());
       arriving.delete(t.key);
       trips.splice(i, 1);
       drawDeposits();
@@ -1112,7 +1175,6 @@ async function deposit(eid, ok, err) {
 }
 
 // ---- step 5: the route plays full screen, the camera rides along ----
-const STEP_TEXT = ['🚚 반입 지점에서 화물용 승강기로', '🛗 화물용 승강기로 올라가는 중', '➡️ 보관실로 이동 중', '🗄 선반 칸으로', '📦 선반에 놓는 중'];
 let simTrip = null;
 function startSim(dep, eid) {
   closeCard(); endPick(); closeSheet();
@@ -1122,12 +1184,13 @@ function startSim(dep, eid) {
   $('simTitle').textContent = `'${dep.name}' → ${roomLabel(sp)}`;
   showFloor(String(sp.storeyId));
   controls.enabled = false;
-  simTrip = startTrip(dep, () => finishSim(dep, eid), { follow: true, onStep: (j) => { $('simStep').textContent = STEP_TEXT[Math.min(j, STEP_TEXT.length - 1)]; } });
+  simTrip = startTrip(dep, () => finishSim(dep, eid), { follow: true, onStep: (n, labels) => { $('simStep').textContent = `${String(n + 1).padStart(2, '0')} / ${String(labels.length).padStart(2, '0')}  ${labels[n]}`; } });
   if (!simTrip) finishSim(dep, eid);
 }
 $('simSkip').addEventListener('click', () => { if (simTrip) simTrip.t0 = performance.now() - simTrip.dur; });
 function finishSim(dep, eid) {
   simTrip = null;
+  showFloor(String(spaces.get(eid).storeyId)); // back to the normal floor view
   document.body.classList.remove('sim');
   $('sim').hidden = true;
   controls.enabled = true;

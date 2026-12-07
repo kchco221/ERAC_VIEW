@@ -269,3 +269,5 @@ body.screen .board{top:20px;right:20px;bottom:20px;width:520px;display:flex;flex
 .mini{border:1px solid var(--line);background:#fff;font:inherit;font-size:12px;padding:5px 9px;border-radius:8px}
 .mini.bad{color:#a3271b;border-color:#f3c2bc}
 body.admin .floors,body.admin .legend,body.admin .struct-legend{display:none}
+.sim-top{padding-right:68px}
+.sim-floor{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-style:normal;font-weight:800;font-size:22px;background:var(--orange);color:#fff;border-radius:12px;padding:6px 10px;min-width:40px;text-align:center}
