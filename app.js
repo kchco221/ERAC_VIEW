@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js';
+import { createStore, LIMITS } from './store.js?v=12072400';
 
 const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -1229,6 +1229,8 @@ const ERR_TEXT = {
   tooFast: '방금 수장했어요. 10초 뒤에 다시 눌러 주세요',
   full: '방금 선반이 가득 찼어요. 다른 보관실을 골라 주세요',
   offline: '연결이 끊겼어요. 인터넷을 확인하고 다시 눌러 주세요',
+  notReady: '아직 수장을 받을 준비가 안 됐어요. 관리자 화면(?admin)에서 초기화를 먼저 해 주세요',
+  'permission-denied': '서버가 이 수장을 거절했어요. 관리자 초기화가 됐는지 확인해 주세요',
 };
 async function deposit(eid, ok, err) {
   const { a, meta } = picking;

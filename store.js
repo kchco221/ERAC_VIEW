@@ -92,6 +92,7 @@ async function firebaseStore(cfg, onChange) {
         const dv = d.exists() ? d.data() : { count: 0 };
         if (dv.count >= LIMITS.perDevice) throw new StoreError('limit', '수장 기회를 모두 썼어요');
         if (dv.last && Date.now() - dv.last.toMillis() < LIMITS.gapMs) throw new StoreError('tooFast', '잠시 후 다시 눌러 주세요');
+        if (!a.exists()) throw new StoreError('notReady', '유물 무게표가 아직 없어요');
         const rv = r.exists() ? r.data() : { count: 0, kg: 0, items: {}, next: 0, slots };
         const cap = rv.slots ?? slots;
         if ((rv.next || 0) >= cap) throw new StoreError('full', '방금 선반이 가득 찼어요');
