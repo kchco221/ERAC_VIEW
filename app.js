@@ -245,7 +245,7 @@ function addSite(buf) {
     if (CLEAN) c.lerp(new THREE.Color(0xf0f0ec), 0.7); // keep the Revit material hues, but quiet
     return new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   });
-  const massMat = new THREE.MeshLambertMaterial({ color: SITE_COLORS.buildingelementproxy, transparent: true, opacity: 0.85 });
+  const massMat = new THREE.MeshLambertMaterial({ color: SITE_COLORS.buildingelementproxy, transparent: true, opacity: 0.35, depthWrite: false }); // neighbouring buildings: see-through (채현 12/7)
   for (const ni of gltf.scenes[0].nodes) for (const ci of gltf.nodes[ni].children || []) {
     const node = gltf.nodes[ci];
     const prim = gltf.meshes[node.mesh].primitives[0];
@@ -256,6 +256,7 @@ function addSite(buf) {
     const kind = node.extras?.kind;
     const obj = new THREE.Mesh(bg, kind === 'buildingelementproxy' ? massMat : mats[prim.material]);
     obj.userData = { type: 'site', kind };
+    if (kind === 'buildingelementproxy') obj.renderOrder = 1;
     siteRoot.add(obj);
   }
   scene.add(siteRoot);
