@@ -67,6 +67,7 @@ function autoShift(mesh) {
 }
 const MAX_TRIS = 4000;
 const boxed = { count: 0, tris: 0 };
+const FURN_TRIS = 1000; // furniture up to this keeps its real shape
 const boxedIds = new Set();
 const BOX_COLOR = { x: 0.82, y: 0.71, z: 0.55, w: 1 };
 function bounds(parts) {
@@ -74,9 +75,11 @@ function bounds(parts) {
   for (const p of parts) for (let i = 0; i < p.pos.length; i += 3) for (let j = 0; j < 3; j++) { mn[j] = Math.min(mn[j], p.pos[i + j]); mx[j] = Math.max(mx[j], p.pos[i + j]); }
   return [mn, mx];
 }
+// stand-in box turned like the object itself (tables, cabinets… stand square to their turned rooms)
 function boxOf(parts, color = BOX_COLOR) {
   const [mn, mx] = bounds(parts);
-  return boxPart(mn, mx, color);
+  const f = frameOf(parts);
+  return turnedBox(f, -f.len / 2, f.len / 2, mn[1], mx[1], -f.dep / 2, f.dep / 2, color);
 }
 function boxPart(mn, mx, color = BOX_COLOR) {
   const pos = [], nor = [], idx = [];
@@ -111,7 +114,7 @@ const CATS = [
 ];
 const catOf = (name) => CATS.find(([, , re]) => re.test(name));
 const SHELF_COLOR = hex(0x9aa3ad);
-const shelves = [], placed = [];
+const shelves = [], placed = [], furniture = [];
 // footprint as a turned rectangle (min-area over 0–90°): shelves stand square to their room, and some wings are turned
 function frameOf(parts) {
   const pts = [];
@@ -214,7 +217,13 @@ function take(mesh) {
     placed.push({ name: otype.split(':')[0].replace(/^ERAC_/, '').replace(/_/g, ' '), type: otype.split(':')[0].replace(/^ERAC_/, ''), cat, mn, mx });
     parts.splice(0, parts.length, boxPart(mn, mx, hex(color)));
     role = 'artifact';
-  } else if (type !== SPACE && triCount > (type === WebIFC.IFCFURNITURE ? 300 : MAX_TRIS)) {
+  } else if (!ALIGN && type === WebIFC.IFCFURNITURE && /table|desk|테이블|책상|작업대|캐비닛/i.test(otype)) {
+    // tables: their tops can hold artifacts in rooms that have no shelves
+    const [mn, mx] = bounds(parts);
+    furniture.push({ name: otype.split(':')[0], mn, mx, f: frameOf(parts) });
+    if (triCount > FURN_TRIS) { boxed.count++; boxed.tris += triCount; parts.splice(0, parts.length, boxOf(parts)); boxedIds.add(eid); }
+  }
+  if (role === null && type !== SPACE && !boxedIds.has(eid) && triCount > (type === WebIFC.IFCFURNITURE ? FURN_TRIS : MAX_TRIS)) {
     // very dense objects (chairs, scanned bones…) become a simple box at the same place: a phone can't draw millions of triangles
     boxed.count++; boxed.tris += triCount; parts.splice(0, parts.length, boxOf(parts)); boxedIds.add(eid);
   }
@@ -366,7 +375,8 @@ const r2 = (v) => v.map((x) => +x.toFixed(3));
 if (!ALIGN) {
   const shelfOut = shelves.map((sh) => ({ room: roomAt(sh.mn, sh.mx), mn: r2(sh.mn), mx: r2(sh.mx), tiers: sh.tiers.map((h) => +h.toFixed(3)), c: r2(sh.f.c), ang: +sh.f.ang.toFixed(4), len: +sh.f.len.toFixed(3), dep: +sh.f.dep.toFixed(3) }));
   const placedOut = placed.map((a) => ({ room: roomAt(a.mn, a.mx), name: a.name, type: a.type, cat: a.cat, mn: r2(a.mn), mx: r2(a.mx) }));
-  fs.writeFileSync(path.join(outDir, 'collection.json'), JSON.stringify({ categories: CATS.map(([n, c]) => ({ name: n, color: '#' + c.toString(16).padStart(6, '0') })), shelves: shelfOut, placed: placedOut }));
+  const tableOut = furniture.map((t) => ({ room: roomAt(t.mn, t.mx), name: t.name, mn: r2(t.mn), mx: r2(t.mx), c: r2(t.f.c), ang: +t.f.ang.toFixed(4), len: +t.f.len.toFixed(3), dep: +t.f.dep.toFixed(3) }));
+  fs.writeFileSync(path.join(outDir, 'collection.json'), JSON.stringify({ categories: CATS.map(([n, c]) => ({ name: n, color: '#' + c.toString(16).padStart(6, '0') })), shelves: shelfOut, placed: placedOut, tables: tableOut }));
   const per = {};
   for (const sh of shelfOut) { const k = sh.room || '(실 밖)'; per[k] ||= [0, 0, 0]; per[k][0]++; per[k][1] += sh.tiers.length; }
   for (const a of placedOut) { const k = a.room || '(실 밖)'; per[k] ||= [0, 0, 0]; per[k][2]++; }

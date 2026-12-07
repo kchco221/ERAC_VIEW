@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createStore, LIMITS } from './store.js';
 
-const MODEL_URL = 'model/building.glb.gz?v=1207b'; // made from the Revit IFC by tools/ifc_to_web.mjs
+const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
 const DATA_URL = 'data/rooms.json';
 const STRUCT_URL = 'data/structure.json';
 const LOADING_URL = 'data/loading.json';
 const ARTIFACTS_URL = 'data/artifacts.json';
-const COLLECTION_URL = 'model/collection.json?v=1207b';
+const COLLECTION_URL = 'model/collection.json?v=1207c';
 const SITE_MODEL_URL = 'model/site.glb.gz?v=1207'; // 06_ERAC_BC_전체배치도.ifc: terrain, paths, neighbouring building masses
 const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact family meshes (tools/artifacts_to_web.mjs) // shelves (tier heights) and artifacts already placed in the Revit model
 const params = new URLSearchParams(location.search);
@@ -641,6 +641,12 @@ function useCollection(c) {
   const at = (o) => [(o.mn[0] + o.mx[0]) / 2, o.mn[1], (o.mn[2] + o.mx[2]) / 2];
   for (const sh of c.shelves) if (!sh.room) sh.room = virtualRoomAt(...at(sh));
   for (const a of c.placed) if (!a.room) a.room = virtualRoomAt(...at(a));
+  // a stand-in room with cabinets but no shelves: the cabinet tops become its storage boards
+  const shelved = new Set(c.shelves.map((sh) => sh.room));
+  for (const t of c.tables || []) {
+    const room = t.room || virtualRoomAt(...at(t));
+    if (room && rooms[room]?.poly && !shelved.has(room)) c.shelves.push({ ...t, room, tiers: [t.mx[1]], top: t.mx[1] + 0.6, cabinet: true });
+  }
   // what is already on the shelves becomes the room's starting stock
   const per = {};
   for (const a of c.placed) if (a.room) (per[a.room] ||= {})[a.cat] = (per[a.room][a.cat] || 0) + 1;
@@ -693,7 +699,7 @@ function buildSlots() {
       const n = Math.max(1, Math.floor(len / SLOT_W));
       const tiers = sh.tiers.slice();
       tiers.forEach((h, ti) => {
-        const clear = (tiers[ti + 1] ?? sh.mx[1]) - h; // free height above this board
+        const clear = (tiers[ti + 1] ?? sh.top ?? sh.mx[1]) - h; // free height above this board
         for (let k = 0; k < n; k++) {
           const off = ((k + 0.5) / n - 0.5) * len;
           const x = cx + ux * off, z = cz + uz * off;
