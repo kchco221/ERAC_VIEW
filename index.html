@@ -11,6 +11,8 @@
 </script>
 </head>
 <body>
+<script>/* clean look before the first paint: app.js loads after three.js, so the old blue showed on the loading screen until then */
+if (!new URLSearchParams(location.search).has('classic')) document.body.classList.add('clean');</script>
 <div id="viewer"></div>
 
 <header class="top">
