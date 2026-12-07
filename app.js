@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js?v=12072405';
+import { createStore, LIMITS } from './store.js?v=12080045';
 
 const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -18,6 +18,13 @@ const ADMIN = params.has('admin');
 const CLEAN = !params.has('classic'); // clean look is the default since 12/7 (채현); ?classic shows the old colours
 if (CLEAN) document.body.classList.add('clean');   // reset / hide names / delete deposits
 const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '유기물 보관실' };
+// recommended storage climate per room type: National Museum of Korea storage standard (이승은·노현숙, 박물관보존과학 7, 2006, Table 1 p.77)
+const CLIMATE = {
+  organic: { t: '20 ± 4 °C', rh: '50~60 %', why: '목기·서화·고서 기준' },
+  inorganic: { t: '20 ± 4 °C', rh: '40~50 %', why: '금속 40~50 %, 토기·석기·유리 40~60 % → 둘 다 맞는 범위' },
+  bone: null, // not in the museum table: no official figure found yet
+};
+const CLIMATE_SRC = '국립중앙박물관 수장고 환경 기준 (박물관보존과학 7호, 2006, 표 1)';
 const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요', organic: '목재·종이 같은 유기물 유물은 2층 유기물시료보관실에 따로 보관해요' };
 
 const $ = (id) => document.getElementById(id);
@@ -501,6 +508,14 @@ function selectSpace(eid) {
   $('cFloor').textContent = `${st ? st.name + ' · ' : ''}${s.virtual ? '실 번호' : 'IFC 실 번호'} ${s.num} · ${s.area.toFixed(1)} m²${s.virtual ? ' · 선반 위치로 만든 임시 범위' : ''}`;
   const body = $('cBody');
   body.replaceChildren();
+  if (isStorage(s.num)) {
+    const c = CLIMATE[base.env];
+    const env = el('div', 'env climate');
+    if (c) {
+      env.append(el('b', null, `권장 온도 ${c.t} · 습도 ${c.rh}`), el('small', null, `${c.why} · 출처: ${CLIMATE_SRC}`));
+    } else env.append(el('b', null, '권장 온습도: 공식 기준 확인 중'), el('small', null, '뼈(인골)는 국립중앙박물관 수장고 기준표에 항목이 없어 출처를 찾는 중이에요'));
+    body.appendChild(env);
+  }
   if (!d.count) {
     const p = document.createElement('div');
     p.className = 'empty';
@@ -517,8 +532,6 @@ function selectSpace(eid) {
     };
     box('보관 유물', `${d.count.toLocaleString('ko-KR')}점`, 'n');
     if (d.capacity) box('수장률', `${Math.round((d.count / d.capacity) * 100)}%`, 'n');
-    if (d.temp != null) box('온도', `${d.temp} °C`, 'v');
-    if (d.humidity != null) box('습도', `${d.humidity} %`, 'v');
     body.appendChild(grid);
     if (d.items?.length) {
       const chips = document.createElement('div'); chips.className = 'chips';
