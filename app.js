@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js?v=12080050';
+import { createStore, LIMITS } from './store.js?v=12080115';
 
 const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -862,13 +862,13 @@ const freeSlots = (num) => Math.max(0, (slotsByRoom.get(num)?.length || 0) - (li
 const boardsByRoom = {};
 function capacity(num) {
   if (!(num in boardsByRoom)) boardsByRoom[num] = (collection?.shelves || []).filter((sh) => sh.room === num).reduce((t, sh) => t + sh.tiers.length, 0);
-  const capKg = boardsByRoom[num] * (loading.boardKg || 100);
+  const capKg = boardsByRoom[num] * (loading.boardKg || 10);
   const baseKg = (rooms[num]?.items || []).reduce((t, [n, c]) => t + c * (loading.unitKg[n] ?? loading.defaultKg), 0);
   const addKg = live.rooms[num]?.kg || 0;
   const usedKg = baseKg + addKg;
   return { capKg, usedKg, addKg, pct: capKg ? Math.min(100, (usedKg / capKg) * 100) : 0 };
 }
-const kg = (v) => `${Math.round(v).toLocaleString('ko-KR')} kg`;
+const kg = (v) => `${(v < 100 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('ko-KR')} kg`;
 const visibleDeposits = (num) => live.deposits.filter((d) => !num || d.room === num);
 const shownName = (d) => (d.hidden ? '(가려진 이름)' : `'${d.name}'`);
 const shownWho = (d) => (d.hidden ? '' : `${d.researcher} 연구원`);
@@ -1350,7 +1350,7 @@ function recentList(num, n = 4) {
   for (const d of list) {
     const a = artifactByCode(d.code);
     const r = el('div', 'r-row' + (d.dev === myId() ? ' mine' : ''));
-    r.append(el('span', 'ic', a?.icon || '📦'), el('span', 'nm', shownName(d)), el('span', 'who', shownWho(d)));
+    r.append(el('span', 'ic', a?.icon || '📦'), el('span', 'nm', shownName(d)), el('span', 'who', `${shownWho(d)}${d.kg != null ? ` · ${kg(d.kg)}` : ''}`));
     box.appendChild(r);
   }
   return box;
@@ -1405,7 +1405,7 @@ function showReveal(dep, eid) {
   const mineBox = el('div', 'rv-mine');
   mineBox.append(el('span', 'ic', a?.icon || '📦'));
   const mi = el('div');
-  mi.append(el('b', null, `'${dep.name}'`), el('span', null, `${dep.researcher} 연구원 · ${sl ? `선반 ${sl.tier}단` : '선반'}에 놓였어요`));
+  mi.append(el('b', null, `'${dep.name}'`), el('span', null, `${dep.researcher} 연구원 · ${kg(dep.kg)} · ${sl ? `선반 ${sl.tier}단` : '선반'}에 놓였어요`));
   mineBox.appendChild(mi);
   const chips = el('div', 'chips');
   for (const [n, c] of rooms[s.num]?.items || []) { const sp = el('span', null, `${n} ${c.toLocaleString('ko-KR')}`); if (catColor[n]) sp.style.borderColor = catColor[n]; chips.appendChild(sp); }
@@ -1581,7 +1581,7 @@ function drawBoard(prev, fresh) {
     line.textContent = `${a?.icon || '📦'} ${d.hidden ? '(가려진 이름)을' : `${d.researcher} 연구원이 '${d.name}'${eulReul(d.name)}`} ${roomLabel(spaceByNum(d.room) || { name: d.room })}에 수장`;
     recent.appendChild(line);
   }
-  const foot = el('div', 'b-foot', store?.mode === 'local' ? '공유 저장소 미연결 · 이 기기 기록만 표시' : `휴대폰에서 수장하면 바로 반영돼요 · 주황 막대 = 최대 적재 무게 대비 수장 무게 (선반 1단 ${loading.boardKg || 100} kg 가정)`);
+  const foot = el('div', 'b-foot', store?.mode === 'local' ? '공유 저장소 미연결 · 이 기기 기록만 표시' : `휴대폰에서 수장하면 바로 반영돼요 · 주황 막대 = 최대 적재 무게 대비 수장 무게 (선반 1단 ${loading.boardKg || 10} kg 가정)`);
   b.replaceChildren(head, rows, recent, foot);
   clearTimeout(drawBoard.t);
   if ([...bumped.values()].some((t) => now - t < 2500)) drawBoard.t = setTimeout(() => drawBoard(live, []), 2600); // let the highlight fade

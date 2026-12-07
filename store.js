@@ -13,6 +13,8 @@
 export const LIMITS = { perDevice: 3, gapMs: 10000, nameMax: 20, researcherMax: 10 };
 const FIREBASE_VERSION = '10.14.1';
 
+// every stored piece weighs a little different: base weight ±20 %, 0.1 kg steps (the rules accept ±25 %)
+export const jitterKg = (base) => Math.max(0.1, Math.round(base * (0.8 + Math.random() * 0.4) * 10) / 10);
 export class StoreError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }
 }
@@ -96,12 +98,12 @@ async function firebaseStore(cfg, onChange) {
         const rv = r.exists() ? r.data() : { count: 0, kg: 0, items: {}, next: 0, slots };
         const cap = rv.slots ?? slots;
         if ((rv.next || 0) >= cap) throw new StoreError('full', '방금 선반이 가득 찼어요');
-        const kg = a.exists() ? a.data().kg : artifact.weightKg;
+        const kg = jitterKg(a.exists() ? a.data().kg : artifact.weightKg);
         const next = rv.next || 0;
         tx.set(roomRef, { count: (rv.count || 0) + 1, kg: (rv.kg || 0) + kg, items: { ...(rv.items || {}), [artifact.code]: (rv.items?.[artifact.code] || 0) + 1 }, next: next + 1, slots: cap });
         tx.set(devRef, { count: dv.count + 1, last: fs.serverTimestamp() });
         tx.set(depRef, { dev: uid, code: artifact.code, name, researcher, room, slot: next, kg, at: fs.serverTimestamp(), hidden: false });
-        return next;
+        return { slot: next, kg };
       }, { maxAttempts: 8 });
       const retrying = async () => {
         for (let i = 0; ; i++) {
@@ -114,8 +116,8 @@ async function firebaseStore(cfg, onChange) {
       };
       // 40 phones into a few rooms at once (12/7 test): saves queue up and retry, so give them time.
       // If it still has no answer the save may yet land, so say "not confirmed" rather than "failed".
-      const slot = await Promise.race([retrying(), new Promise((_, no) => setTimeout(() => no(new StoreError('unsure', '저장을 확인하지 못했어요')), 60000))]);
-      return { id: depRef.id, room, code: artifact.code, name, researcher, slot, at: Date.now(), dev: uid };
+      const { slot, kg } = await Promise.race([retrying(), new Promise((_, no) => setTimeout(() => no(new StoreError('unsure', '저장을 확인하지 못했어요')), 60000))]);
+      return { id: depRef.id, room, code: artifact.code, name, researcher, slot, kg, at: Date.now(), dev: uid };
     },
     // ---- admin (signed in with the admin e-mail account) ----
     async adminLogin(email, password) { await fa.signInWithEmailAndPassword(auth, email, password); },
@@ -169,8 +171,8 @@ function localStore(onChange) {
       checkDevice(store.mine(), Date.now());
       const r = state.rooms[room] || { count: 0, kg: 0, items: {}, next: 0 };
       if (r.next >= slots) throw new StoreError('full', '선반이 가득 찼어요');
-      const dep = { id: 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), dev: uid, code: artifact.code, name, researcher, room, slot: r.next, kg: artifact.weightKg, at: Date.now(), hidden: false };
-      r.count += 1; r.kg += artifact.weightKg; r.items[artifact.code] = (r.items[artifact.code] || 0) + 1; r.next += 1;
+      const dep = { id: 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), dev: uid, code: artifact.code, name, researcher, room, slot: r.next, kg: jitterKg(artifact.weightKg), at: Date.now(), hidden: false };
+      r.count += 1; r.kg += dep.kg; r.items[artifact.code] = (r.items[artifact.code] || 0) + 1; r.next += 1;
       state = { ...state, rooms: { ...state.rooms, [room]: r }, deposits: [...state.deposits, dep] };
       recount(); save();
       return dep;

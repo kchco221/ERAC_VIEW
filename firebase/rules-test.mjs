@@ -35,6 +35,9 @@ await t('유물 이름 21자 막힘', assertFails(add('u2', { name: '가'.repeat
 await t('연구원 이름 11자 막힘', assertFails(add('u2', { researcher: '가'.repeat(11) })));
 await t('빈 이름 막힘', assertFails(add('u2', { name: '' })));
 await t('무게 위조 막힘', assertFails(add('u2', { kg: 0 })));
+await t('무게 +30 % 막힘', assertFails(add('u2', { kg: 10.4 })));
+await t('무게 -30 % 막힘', assertFails(add('u2', { kg: 5.6 })));
+await t('무게 +15 % 허용 (u3)', assertSucceeds(add('u3', { kg: 9.2 })));
 await t('없는 카드 코드 막힘', assertFails(add('u2', { code: 'A09' })));
 await t('선반 칸 번호 위조 막힘', assertFails(add('u2', { slot: 50 })));
 await t('로그인 없이 쓰기 막힘', assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'rooms/R1'), { count: 99 })));
