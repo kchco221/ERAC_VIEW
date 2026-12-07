@@ -1251,6 +1251,7 @@ const ERR_TEXT = {
   tooFast: '방금 수장했어요. 10초 뒤에 다시 눌러 주세요',
   full: '방금 선반이 가득 찼어요. 다른 보관실을 골라 주세요',
   offline: '연결이 끊겼어요. 인터넷을 확인하고 다시 눌러 주세요',
+  unsure: '저장을 아직 확인하지 못했어요. 발표 화면에 내 유물 이름이 보이면 저장된 거예요. 안 보이면 다시 눌러 주세요',
   notReady: '아직 수장을 받을 준비가 안 됐어요. 관리자 화면(?admin)에서 초기화를 먼저 해 주세요',
   'permission-denied': '서버가 이 수장을 거절했어요. 관리자 초기화가 됐는지 확인해 주세요',
 };
@@ -1258,7 +1259,9 @@ async function deposit(eid, ok, err) {
   const { a, meta } = picking;
   const s = spaces.get(eid);
   ok.disabled = true; ok.textContent = '수장 중…'; err.hidden = true;
-  const slow = setTimeout(() => { ok.textContent = '연결이 느려요… 기다려 주세요'; }, 3000);
+  // many phones at once queue up on the server: keep them waiting calmly instead of calling it a lost connection
+  const slow = setTimeout(() => { ok.textContent = '저장 확인 중…'; }, 3000);
+  const slower = setTimeout(() => { ok.textContent = '사람이 몰려 저장 확인 중… 조금만 기다려 주세요'; }, 12000);
   holdSince = Date.now();
   let dep;
   try {
@@ -1266,7 +1269,7 @@ async function deposit(eid, ok, err) {
   } catch (e) {
     console.warn(e);
     holdSince = 0; drawDeposits();
-    clearTimeout(slow);
+    clearTimeout(slow); clearTimeout(slower);
     ok.disabled = false; ok.textContent = '여기에 수장하기';
     err.textContent = ERR_TEXT[e.code] || `저장하지 못했어요. 잠시 후 다시 눌러 주세요 (${e.code || e.message || '알 수 없음'})`;
     err.hidden = false;
@@ -1274,7 +1277,7 @@ async function deposit(eid, ok, err) {
     if (e.code === 'limit') { closeCard(); endPick(); openArtifact(a); }
     return;
   }
-  clearTimeout(slow);
+  clearTimeout(slow); clearTimeout(slower);
   arriving.add(dep.id);
   holdSince = 0;
   startSim(dep, eid);

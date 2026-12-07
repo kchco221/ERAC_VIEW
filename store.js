@@ -102,17 +102,19 @@ async function firebaseStore(cfg, onChange) {
         tx.set(devRef, { count: dv.count + 1, last: fs.serverTimestamp() });
         tx.set(depRef, { dev: uid, code: artifact.code, name, researcher, room, slot: next, kg, at: fs.serverTimestamp(), hidden: false });
         return next;
-      }, { maxAttempts: 5 });
+      }, { maxAttempts: 8 });
       const retrying = async () => {
         for (let i = 0; ; i++) {
           try { return await attempt(); }
           catch (e) {
-            if (e instanceof StoreError || e?.code !== 'permission-denied' || i >= 7) throw e;
-            await new Promise((r) => setTimeout(r, 150 + Math.random() * 350 * (i + 1)));
+            if (e instanceof StoreError || e?.code !== 'permission-denied' || i >= 14) throw e;
+            await new Promise((r) => setTimeout(r, 150 + Math.random() * 350 * Math.min(i + 1, 6)));
           }
         }
       };
-      const slot = await withTimeout(retrying(), 15000);
+      // 40 phones into a few rooms at once (12/7 test): saves queue up and retry, so give them time.
+      // If it still has no answer the save may yet land, so say "not confirmed" rather than "failed".
+      const slot = await Promise.race([retrying(), new Promise((_, no) => setTimeout(() => no(new StoreError('unsure', '저장을 확인하지 못했어요')), 60000))]);
       return { id: depRef.id, room, code: artifact.code, name, researcher, slot, at: Date.now(), dev: uid };
     },
     // ---- admin (signed in with the admin e-mail account) ----
