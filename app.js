@@ -372,7 +372,7 @@ function showFloor(key) {
   const idx = storeys.findIndex((s) => String(s.id) === key);
   if (siteRoot) siteRoot.visible = key === 'all' && !exploded;
   storeys.forEach((s, i) => {
-    s.group.visible = key === 'all' || i <= idx;
+    s.group.visible = (key === 'all' && !(SCREEN && i > screenTop())) || i <= idx; // presenter screen: up to 3F only (채현 12/7)
     // hide the slab/roof of the selected floor's ceiling: show only up to the chosen floor
     s.group.traverse((o) => {
       if (o.isSprite) { o.visible = key !== 'all' || (exploded && !SCREEN); return; } // the projector board lists the rooms; labels would pile up
@@ -1427,16 +1427,21 @@ function liveTag() {
 // ---------- presenter screen (?screen, ?screen&demo) ----------
 // The point on the projector: per-room counts and the orange shelf-capacity gauges move live.
 // The 3D model behind turns slowly; the route animation plays only in demo mode.
+// presenter screen shows the building only up to 3F: the storage rooms are on 2F and 3F
+const screenTop = () => { const i = storeys.findIndex((s) => s.name === '3F'); return i < 0 ? storeys.length - 1 : i; };
 function startScreen() {
   document.body.classList.add('screen');
   $('actions').hidden = true;
   $('board').hidden = false;
   shiftView();
-  fitCamera(modelRoot, undefined, undefined, 1.25); // a little further out: the model now has the left part of the screen
   heatOn = true;
   controls.autoRotate = true;
   controls.autoRotateSpeed = 0.5;
   showFloor('all');
+  modelRoot.updateMatrixWorld(true);
+  const shown = new THREE.Box3();
+  storeys.forEach((st, i) => { if (i <= screenTop()) shown.union(new THREE.Box3().setFromObject(st.group)); });
+  fitCamera(modelRoot, shown, undefined, 1.05); // a little further out: the model now has the left part of the screen
   paintSpaces();
   $('subtitle').textContent = DEMO ? '시연 모드 · 수장 동선 재생' : '청중 참여 · 실시간 유물 수장 현황';
   drawBoard(live, []);
