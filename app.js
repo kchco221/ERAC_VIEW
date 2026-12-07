@@ -52,7 +52,7 @@ function resize() {
   renderer.setSize(host.clientWidth, host.clientHeight);
 }
 window.addEventListener('resize', resize);
-renderer.setAnimationLoop(() => { controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { controls.update(); if (flashes.size) runFlashes(); if (trips.length) runTrips(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
@@ -688,14 +688,93 @@ function drawDeposits() {
         }
         m.position.y += st?.group.position.y || 0; // exploded floors on the presenter screen
         m.userData.deposit = num;
+        m.userData.key = `${num}|${code}|${n}`;
+        if (arriving.has(m.userData.key)) m.userData.hold = true; // still riding the elevator
         depositGroup.add(m);
       }
     }
   }
   // deposits follow floor visibility like everything else
-  for (const m of depositGroup.children) { const sp = [...spaces.values()].find((x) => x.num === m.userData.deposit); m.visible = !!sp && isVisible(sp.mesh); }
+  for (const m of depositGroup.children) { const sp = [...spaces.values()].find((x) => x.num === m.userData.deposit); m.visible = !m.userData.hold && !!sp && isVisible(sp.mesh); }
 }
 const freeSlots = (num) => Math.max(0, (slotsByRoom.get(num)?.length || 0) - (live.rooms[num]?.count || 0));
+
+// ---------- artifact route: loading dock → freight elevator → storage room → shelf ----------
+// A cart with the artifact drives in at 1F, rides the freight elevator (shafts are closed by slabs in the model;
+// the cart simply passes through), crosses to the room and sets the artifact on its shelf slot.
+// Drawn on top of everything (no depth test) so the route reads through walls.
+const trips = [];
+const arriving = new Set(); // deposit keys whose box waits until the cart arrives
+const routeMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, depthTest: false, transparent: true, opacity: 0.85 });
+const cartMat = new THREE.MeshBasicMaterial({ color: 0xd9480f, depthTest: false, transparent: true });
+const cartGeo = new THREE.BoxGeometry(0.9, 0.5, 0.6).translate(0, 0.25, 0);
+function elevatorXZ() {
+  const e = [...spaces.values()].find((x) => /화물용\s*ELEV/i.test(x.name));
+  if (!e) return null;
+  e.mesh.geometry.computeBoundingBox();
+  const c = e.mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
+  return [c.x, c.z];
+}
+function startTrip(num, code, done, index) {
+  const sp = [...spaces.values()].find((x) => x.num === num);
+  const ev = elevatorXZ();
+  const st1 = storeys.find((x) => x.name === '1F') || storeys[1] || storeys[0];
+  const st = sp && storeys.find((x) => x.id === sp.storeyId);
+  if (!sp || !ev || !st) { done?.(); return; }
+  const n = index ?? (live.rooms[num]?.items?.[code] || 1) - 1;
+  const key = `${num}|${code}|${n}`;
+  arriving.add(key);
+  drawDeposits();
+  const slot = depositGroup.children.find((m) => m.userData.key === key);
+  sp.mesh.geometry.computeBoundingBox();
+  const rc = sp.mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
+  const y1 = st1.elevation + st1.group.position.y + 0.3, yT = st.elevation + st.group.position.y + 0.3;
+  const pts = [
+    new THREE.Vector3(ev[0] - 9, y1, ev[1]),  // loading dock outside the west wall
+    new THREE.Vector3(ev[0], y1, ev[1]),      // into the freight elevator
+    new THREE.Vector3(ev[0], yT, ev[1]),      // up to the room's floor
+    new THREE.Vector3(rc.x, yT, rc.z),        // across to the room
+  ];
+  if (slot) pts.push(slot.position.clone().setY(yT), slot.position.clone()); // under the shelf, then up onto the slot
+  // route as a thick tube (WebGL lines are 1 px), so it reads on a phone and on the projector
+  const path = new THREE.CurvePath();
+  for (let i = 1; i < pts.length; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1e-6) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+  const line = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 16), SCREEN ? 0.22 : 0.15, 6, false), routeMat);
+  line.renderOrder = 20;
+  const a = artifactByCode(code);
+  const cart = new THREE.Group();
+  cart.scale.setScalar(SCREEN ? 2 : 1.4);
+  const body = new THREE.Mesh(cartGeo, cartMat); body.renderOrder = 21;
+  cart.add(body);
+  const shape = artGeo[a?.model];
+  if (shape) {
+    const art = new THREE.Mesh(shape.geo, new THREE.MeshBasicMaterial({ color: catColor[a.cat] || '#619e75', depthTest: false, transparent: true }));
+    art.scale.setScalar(Math.min(2.5, 0.7 / Math.max(...shape.size))); art.position.y = 0.5; art.renderOrder = 22;
+    cart.add(art);
+  }
+  modelRoot.add(line, cart);
+  const lens = pts.slice(1).map((p, i) => p.distanceTo(pts[i]));
+  const total = lens.reduce((t, x) => t + x, 0);
+  trips.push({ key, pts, lens, total, line, cart, t0: performance.now(), dur: (SCREEN ? 7000 : 6000) + Math.min(total, 60) * 40, done });
+}
+function runTrips() {
+  const now = performance.now();
+  for (let i = trips.length - 1; i >= 0; i--) {
+    const t = trips[i];
+    const k = Math.min(1, (now - t.t0) / t.dur);
+    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in-out
+    let d = e * t.total, j = 0;
+    while (j < t.lens.length - 1 && d > t.lens[j]) { d -= t.lens[j]; j++; }
+    t.cart.position.lerpVectors(t.pts[j], t.pts[j + 1], t.lens[j] ? Math.min(1, d / t.lens[j]) : 1);
+    if (k >= 1) {
+      modelRoot.remove(t.line, t.cart);
+      arriving.delete(t.key);
+      trips.splice(i, 1);
+      drawDeposits();
+      t.done?.();
+    }
+  }
+}
 
 // ---------- slab load of a vault ----------
 // cap = max allowable floor load (Robot result, design rebar ratio) × floor area; used = racks + stored artifacts
@@ -927,9 +1006,9 @@ function openConfirm(eid) {
     mine[a.code] = s.num;
     try { localStorage.setItem('eracMine', JSON.stringify(mine)); } catch {}
     endPick();
-    flashes.set(eid, performance.now());
     selectSpace(eid);
-    toast(`✅ ${a.name} → ${roomLabel(s)} 수장 완료!`);
+    toast(`🚚 ${a.name} 반입 중… 화물 승강기로 ${roomLabel(s)}까지 옮겨요`);
+    startTrip(s.num, a.code, () => { flashes.set(eid, performance.now()); toast(`✅ ${a.name} → ${roomLabel(s)} 수장 완료!`); });
   });
   const btns = el('div', 'btn-row'); btns.append(back, ok);
   body.appendChild(btns);
@@ -969,6 +1048,12 @@ function onLive(state) {
   live = { total: state.total || 0, rooms: state.rooms || {} };
   for (const [eid, s] of spaces) {
     if ((live.rooms[s.num]?.count || 0) > (prev.rooms[s.num]?.count || 0) && prevLoaded) flashes.set(eid, performance.now());
+  }
+  if (prevLoaded && SCREEN) {
+    for (const [num, r] of Object.entries(live.rooms)) for (const [code, n] of Object.entries(r.items || {})) {
+      const before = prev.rooms[num]?.items?.[code] || 0;
+      for (let k = before; k < n && trips.length < 6; k++) startTrip(num, code, null, k);
+    }
   }
   prevLoaded = true;
   const tag = liveTag();
