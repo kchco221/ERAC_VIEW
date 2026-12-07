@@ -19,6 +19,7 @@
 | --- | --- |
 | `model/building.glb.gz`, `model/spaces.json` | 건축 IFC(`01_ERAC_BA.ifc`)를 휴대폰용으로 변환한 3D 모델과 실 목록 (`tools/ifc_to_web.mjs`) |
 | `model/structure.glb.gz` | 구조 IFC(`02_ERAC_BS.ifc`) 변환본 |
+| `model/artifacts.glb.gz` | 유물 패밀리 8종(ERAC_*.ifc)을 단순화한 실제 모양 (`tools/artifacts_to_web.mjs`, 약 190 KB) |
 | `model/collection.json` | IFC에서 뽑은 선반(단 높이)과 이미 놓인 유물(재질 분류·위치). 수장하면 이 선반의 빈 칸에 유물이 놓임 |
 | `data/rooms.json` | 실 번호(IfcSpace Name, 예: `2F-202-01`)를 키로 한 보관실 정보. `storage`, `env`, `zone`(하중 구역) |
 | `data/loading.json` | 유물 종류별 평균 무게(kg), 선반·설비 하중(kPa) — 가정값 |
@@ -34,7 +35,9 @@
 npm i web-ifc@0.0.81
 node tools/ifc_to_web.mjs 01_ERAC_BA.ifc model
 node tools/ifc_to_web.mjs 02_ERAC_BS.ifc model --name structure --align model/spaces.json
+node tools/artifacts_to_web.mjs model/artifacts.glb.gz ERAC_*.ifc
 ```
+모델에 미리 놓인 유물과 청중이 수장한 유물은 이 패밀리 모양을 재질 색으로 칠해 그립니다(선반 칸보다 크면 칸에 맞게 줄임).
 구조 모델(`model/structure.glb.gz`, 약 0.9 MB)은 층 버튼 아래 **구조**를 누를 때만 내려받아 건축 부재 대신 기둥·보·슬래브·벽을 색으로 보여줍니다. `--align`은 건축 모델과 같은 원점·층 높이를 써서 두 모델을 겹치게 합니다.
 Revit 내보내기: IFC4 Reference View, 실(Room) 3D 내보내기 켜기. 실이 닫혀 있지 않거나 배치되지 않으면 형상 없이 나와 웹에서 빠집니다.
 

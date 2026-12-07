@@ -176,7 +176,7 @@ function take(mesh) {
   } else if (!ALIGN && type === WebIFC.IFCBUILDINGELEMENTPROXY && /^ERAC_|골격|두개골|경골/.test(otype)) {
     const [mn, mx] = bounds(parts);
     const [cat, color] = catOf(otype);
-    placed.push({ name: otype.split(':')[0].replace(/^ERAC_/, '').replace(/_/g, ' '), cat, mn, mx });
+    placed.push({ name: otype.split(':')[0].replace(/^ERAC_/, '').replace(/_/g, ' '), type: otype.split(':')[0].replace(/^ERAC_/, ''), cat, mn, mx });
     parts.splice(0, parts.length, boxPart(mn, mx, hex(color)));
     role = 'artifact';
   } else if (type !== SPACE && triCount > (type === WebIFC.IFCFURNITURE ? 300 : MAX_TRIS)) {
@@ -212,6 +212,7 @@ const storeyAt = (y) => { let k = 0; storeys.forEach((s, i) => { if (y >= s.y - 
 const key = (c) => [c.x, c.y, c.z, c.w].map((x) => Math.round(x * 50) / 50).join(',');
 let tris = 0;
 for (const pc of pieces) {
+  if (pc.role === 'artifact') continue; // drawn by the viewer from the family meshes (artifacts.glb.gz), see collection.json
   const [lo, hi] = bboxY(pc.parts);
   // a slab belongs to the storey whose floor it carries (its top surface), not the storey below it
   const flat = pc.type === WebIFC.IFCSLAB || pc.type === WebIFC.IFCROOF;
@@ -329,7 +330,7 @@ const roomAt = (mn, mx) => {
 const r2 = (v) => v.map((x) => +x.toFixed(3));
 if (!ALIGN) {
   const shelfOut = shelves.map((sh) => ({ room: roomAt(sh.mn, sh.mx), mn: r2(sh.mn), mx: r2(sh.mx), tiers: sh.tiers.map((h) => +h.toFixed(3)) }));
-  const placedOut = placed.map((a) => ({ room: roomAt(a.mn, a.mx), name: a.name, cat: a.cat, mn: r2(a.mn), mx: r2(a.mx) }));
+  const placedOut = placed.map((a) => ({ room: roomAt(a.mn, a.mx), name: a.name, type: a.type, cat: a.cat, mn: r2(a.mn), mx: r2(a.mx) }));
   fs.writeFileSync(path.join(outDir, 'collection.json'), JSON.stringify({ categories: CATS.map(([n, c]) => ({ name: n, color: '#' + c.toString(16).padStart(6, '0') })), shelves: shelfOut, placed: placedOut }));
   const per = {};
   for (const sh of shelfOut) { const k = sh.room || '(실 밖)'; per[k] ||= [0, 0, 0]; per[k][0]++; per[k][1] += sh.tiers.length; }

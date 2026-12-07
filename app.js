@@ -8,11 +8,12 @@ const DATA_URL = 'data/rooms.json';
 const STRUCT_URL = 'data/structure.json';
 const LOADING_URL = 'data/loading.json';
 const ARTIFACTS_URL = 'data/artifacts.json';
-const COLLECTION_URL = 'model/collection.json'; // shelves (tier heights) and artifacts already placed in the Revit model
+const COLLECTION_URL = 'model/collection.json';
+const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact family meshes (tools/artifacts_to_web.mjs) // shelves (tier heights) and artifacts already placed in the Revit model
 const params = new URLSearchParams(location.search);
 const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
-const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실' };
-const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요' };
+const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '유기물(목재·종이) 보관' };
+const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요', organic: '목재·종이는 4층 유기물 분석실에서 다루는 재질이에요. 이 건물엔 유기물 전용 보관실이 없어 가까운 보관실에 함께 보관해요' };
 
 const $ = (id) => document.getElementById(id);
 const setMsg = (t) => { $('loadMsg').textContent = t; };
@@ -109,7 +110,7 @@ function parseGlb(buf) {
 }
 
 async function load() {
-  const [buf, data, , , , structBuf, coll] = await Promise.all([
+  const [buf, data, , , , structBuf, coll, artBuf] = await Promise.all([
     fetchModel(),
     fetch(DATA_URL).then((r) => r.json()).catch(() => ({})),
     fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}),
@@ -117,6 +118,7 @@ async function load() {
     fetch(ARTIFACTS_URL).then((r) => r.json()).then((j) => { artifacts = j.items || []; }).catch(() => {}),
     fetchModel(STRUCT_MODEL_URL, () => {}).catch((e) => { console.warn('structure model', e); return null; }),
     fetch(COLLECTION_URL).then((r) => r.json()).catch(() => null),
+    fetchModel(ARTIFACT_MODEL_URL, () => {}).catch(() => null),
   ]);
   rooms = data;
   if (coll) useCollection(coll);
@@ -163,7 +165,9 @@ async function load() {
   }
   storeys.sort((a, b) => a.id - b.id);
   if (structBuf) addStructure(structBuf);
+  if (artBuf) readArtifactMeshes(artBuf);
   buildSlots();
+  drawPlaced();
 
   if (SCREEN) explode(root);
   fitCamera(root);
@@ -597,11 +601,61 @@ function buildSlots() {
   }
 }
 const depositGroup = new THREE.Group();
-const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const catMats = {};
-const catMat = (cat) => catMats[cat] ||= new THREE.MeshLambertMaterial({ color: catColor[cat] || '#619e75', emissive: catColor[cat] || '#619e75', emissiveIntensity: 0.25 });
+const catMat = (cat) => catMats[cat] ||= new THREE.MeshLambertMaterial({ color: catColor[cat] || '#619e75', emissive: catColor[cat] || '#619e75', emissiveIntensity: 0.25, side: THREE.DoubleSide, flatShading: true });
 // weight class (team table): <1 kg tiny, 1–5 small, 5–20 medium, 20+ large
 const sizeFor = (kg) => (kg < 1 ? 0.6 : kg < 5 ? 0.75 : kg < 20 ? 0.9 : 1);
+
+// real artifact shapes: one mesh per Revit family, origin at the bottom centre, real size in metres
+const artGeo = {}; // type -> {geo, size:[x,y,z]}
+function readArtifactMeshes(buf) {
+  const { gltf, acc } = parseGlb(buf);
+  for (const node of gltf.nodes) {
+    const prim = gltf.meshes[node.mesh].primitives[0];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(acc(prim.attributes.POSITION), 3));
+    geo.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
+    geo.computeVertexNormals();
+    artGeo[node.extras.type] = { geo, size: node.extras.size };
+  }
+}
+const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); // fallback, bottom-centred like the family meshes
+const storeyOfY = (y) => storeys.reduce((b, s) => (y >= s.elevation - 0.3 ? s : b), storeys[0]);
+
+// artifacts already on the shelves in the Revit model: one instanced mesh per storey × type × colour
+function drawPlaced() {
+  if (!collection || !storeys.length) return;
+  const groups = new Map();
+  for (const a of collection.placed) {
+    const st = storeyOfY(a.mn[1]);
+    const k = `${st.id}|${a.type}|${a.cat}`;
+    (groups.get(k) || groups.set(k, { st, type: a.type, cat: a.cat, list: [] }).get(k)).list.push(a);
+  }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  for (const g of groups.values()) {
+    const shape = artGeo[g.type];
+    const im = new THREE.InstancedMesh(shape?.geo || unitBox, catMat(g.cat), g.list.length);
+    g.list.forEach((a, i) => {
+      const d = [a.mx[0] - a.mn[0], a.mx[1] - a.mn[1], a.mx[2] - a.mn[2]];
+      const pos = new THREE.Vector3((a.mn[0] + a.mx[0]) / 2, a.mn[1], (a.mn[2] + a.mx[2]) / 2);
+      let scale;
+      if (shape) {
+        const [sx, , sz] = shape.size;
+        // the placed bounding box tells which way the family is turned (0° or 90°)
+        const turned = Math.abs(d[0] - sz) + Math.abs(d[2] - sx) < Math.abs(d[0] - sx) + Math.abs(d[2] - sz);
+        q.setFromAxisAngle(up, turned ? Math.PI / 2 : 0);
+        const k = d[1] / shape.size[1] || 1;
+        scale = new THREE.Vector3(k, k, k);
+      } else {
+        q.identity();
+        scale = new THREE.Vector3(d[0], d[1], d[2]);
+      }
+      im.setMatrixAt(i, m4.compose(pos, q, scale));
+    });
+    im.userData = { type: 'artifact' };
+    g.st.arch.add(im);
+  }
+}
 function drawDeposits() {
   if (!slotsByRoom.size) return;
   if (!depositGroup.parent && storeys.length) modelRoot.add(depositGroup);
@@ -615,10 +669,23 @@ function drawDeposits() {
     for (const code of Object.keys(r.items || {}).sort()) {
       const a = artifactByCode(code);
       for (let n = 0; n < r.items[code] && i < slots.length; n++, i++) {
-        const sl = slots[i], k = sizeFor(a?.weightKg ?? 4);
-        const m = new THREE.Mesh(boxGeo, catMat(a?.cat));
-        m.scale.set((sl.alongX ? sl.w : sl.d) * k, sl.h * k, (sl.alongX ? sl.d : sl.w) * k);
-        m.position.set(sl.x, sl.y + (sl.h * k) / 2, sl.z);
+        const sl = slots[i];
+        const shape = artGeo[a?.model];
+        const fx = sl.alongX ? sl.w : sl.d, fz = sl.alongX ? sl.d : sl.w; // free space in the slot
+        let m;
+        if (shape) {
+          // real size, shrunk only when it does not fit the slot (a big vase on a low board)
+          const [sx, sy, sz] = shape.size;
+          const k = Math.min(1, fx / sx, sl.h / sy, fz / sz, fx / sz, fz / sx);
+          m = new THREE.Mesh(shape.geo, catMat(a?.cat));
+          m.scale.setScalar(k);
+          m.position.set(sl.x, sl.y, sl.z);
+        } else {
+          const k = sizeFor(a?.weightKg ?? 4);
+          m = new THREE.Mesh(unitBox, catMat(a?.cat));
+          m.scale.set(fx * k, sl.h * k, fz * k);
+          m.position.set(sl.x, sl.y, sl.z);
+        }
         m.position.y += st?.group.position.y || 0; // exploded floors on the presenter screen
         m.userData.deposit = num;
         depositGroup.add(m);
@@ -948,7 +1015,7 @@ function drawBoard(prev) {
   }
 }
 
-window.__viewer = { camera, controls, spaces, THREE, storeys, depositGroup, slotsByRoom, get live() { return live; } };
+window.__viewer = { camera, controls, artGeo, spaces, THREE, storeys, depositGroup, slotsByRoom, get live() { return live; } };
 load().catch((err) => {
   console.error(err);
   setMsg(`모델을 불러오지 못했어요: ${err.message}`);
