@@ -403,6 +403,15 @@ const heatColor = (t) => {
 };
 const roomCount = (num) => (rooms[num]?.count || 0) + (live.rooms[num]?.count || 0);
 const isStorage = (num) => !!rooms[num]?.storage;
+// presenter screen: rooms are coloured by the audience's deposits only (the model's own items would drown 40 new ones),
+// against the busiest room so far — pale before the talk, deepening orange as the audience fills them (채현 12/7)
+const liveCount = (num) => live.rooms[num]?.count || 0;
+function liveRatio(num) {
+  if (!isStorage(num)) return null;
+  const most = Math.max(10, ...storageSpaces().map(([, s]) => liveCount(s.num)));
+  return liveCount(num) / most;
+}
+const liveHeat = (t) => new THREE.Color(0xffb27d).lerp(new THREE.Color(0xff6a13), Math.min(1, t * 1.6)).lerp(new THREE.Color(0xb3261e), Math.max(0, t - 0.62) / 0.38); // 1 artifact = light orange … busiest = deep red-orange
 function ratio(num) {
   const d = rooms[num], n = roomCount(num);
   if (!n) return null;
@@ -419,8 +428,18 @@ function paintSpaces() {
       if (!isStorage(s.num)) { m.color.set(0x9aa5b1); m.opacity = 0.08; }
       else { const ok = rooms[s.num].env === picking.a.env && freeSlots(s.num) > 0; m.color.set(ok ? (CLEAN ? 0xff6a13 : 0x22a35a) : 0x9aa5b1); m.opacity = isSel ? 0.35 : ok ? 0.45 : 0.12; }
     } else if (heatOn) {
-      const r = ratio(s.num);
       const dim = selected && !isSel;
+      if (SCREEN) {
+        const r = liveRatio(s.num);
+        const has = r !== null && liveCount(s.num) > 0;
+        if (r === null) { m.color.set(0xd5d9de); m.opacity = 0.12; }
+        else if (!has) { m.color.set(0xe4e2df); m.opacity = 0.4; }
+        else { m.color.copy(liveHeat(Math.sqrt(r))); m.opacity = 0.62 + 0.3 * r; }
+        m.depthTest = !has; // a room holding the audience's artifacts reads through walls and the floor above
+        s.edge.visible = false; s.edge.material.depthTest = true;
+        continue;
+      }
+      const r = ratio(s.num);
       if (r === null) { m.color.set(0xb8c2cc); m.opacity = isSel ? 0.2 : dim ? 0.2 : 0.35; }
       else { m.color.copy(heatColor(r)); m.opacity = isSel ? 0.3 : dim ? 0.35 : 0.6; } // selected: see-through + outline, so the shelves inside show (채현 12/7)
     } else {
@@ -1381,17 +1400,50 @@ function toast(text) {
   toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
 }
 
-// green pulse on a room that just received an artifact
+// pulse on a room that just received an artifact. On the presenter screen it is a big one (채현 12/7: with ~40 phones
+// storing at once the colour change must read from the back of the room): a white-hot spark, a bright orange glow that
+// beats with every deposit landing while it is still lit, an outline flash, then it settles into the room's new, deeper colour.
 const FLASH_MS = 1600, green = new THREE.Color(0x22c55e);
+const SPARK = new THREE.Color(0xfff4d6), GLOW = new THREE.Color(0xff6a13), HOTTER = new THREE.Color(0xe02424);
+const pulses = new Map(); // eid -> { t0, hits } (presenter screen)
+function hitRoom(eid, n = 1) {
+  const now = performance.now();
+  const p = pulses.get(eid);
+  const lit = p && now - p.t0 < flashMs(p.hits);
+  pulses.set(eid, { t0: now, hits: Math.min(8, (lit ? p.hits : 0) + n) });
+  flashes.set(eid, now);
+}
+const flashMs = (hits) => 2400 + 500 * Math.min(hits, 6); // more deposits in a row → the room stays lit longer
 function runFlashes() {
   paintSpaces();
   const now = performance.now();
   for (const [eid, t0] of flashes) {
-    const k = 1 - (now - t0) / FLASH_MS;
-    const m = spaces.get(eid)?.mesh.material;
-    if (!m || k <= 0) { flashes.delete(eid); continue; }
-    m.color.lerp(green, k);
-    m.opacity = Math.max(m.opacity, 0.9 * k);
+    const s = spaces.get(eid), m = s?.mesh.material;
+    if (!SCREEN) {
+      const k = 1 - (now - t0) / FLASH_MS;
+      if (!m || k <= 0) { flashes.delete(eid); continue; }
+      m.color.lerp(green, k);
+      m.opacity = Math.max(m.opacity, 0.9 * k);
+      continue;
+    }
+    const p = pulses.get(eid) || { t0, hits: 1 };
+    const age = now - p.t0, dur = flashMs(p.hits);
+    if (!m || age >= dur) {
+      flashes.delete(eid); pulses.delete(eid);
+      if (s) { s.edge.visible = false; s.edge.material.color.set(0x1b5fc1); }
+      paintSpaces();
+      continue;
+    }
+    const k = 1 - age / dur;                                   // 1 → 0
+    const glow = Math.min(1, k * 1.6);                         // holds full for the first part, then fades
+    const beat = 0.8 + 0.2 * Math.cos((age / 260) * Math.PI);  // gentle throb while lit
+    const c = GLOW.clone().lerp(HOTTER, Math.min(1, (p.hits - 1) / 5));  // many at once → redder
+    if (age < 220) c.lerp(SPARK, 1 - age / 220);               // spark at the moment it lands
+    m.color.lerp(c, glow * beat);
+    m.opacity = Math.max(m.opacity, 0.95 * glow);
+    s.edge.visible = glow > 0.05;
+    s.edge.material.color.copy(c);
+    s.edge.material.depthTest = m.depthTest = false; // while it glows it shows through the walls and the floor above
   }
   if (!flashes.size) paintSpaces();
 }
@@ -1405,7 +1457,10 @@ function onLive(state) {
   const fresh = live.deposits.filter((d) => !seen.has(d.id));
   for (const d of live.deposits) seen.add(d.id);
   if (prevLoaded) {
-    for (const [eid, s] of spaces) if ((live.rooms[s.num]?.count || 0) > (prev.rooms[s.num]?.count || 0)) flashes.set(eid, performance.now());
+    for (const [eid, s] of spaces) {
+      const up = (live.rooms[s.num]?.count || 0) - (prev.rooms[s.num]?.count || 0);
+      if (up > 0) { if (SCREEN) hitRoom(eid, up); else flashes.set(eid, performance.now()); }
+    }
     if (SCREEN && DEMO) for (const d of fresh) if (trips.length < 6) startTrip(d, null);
   }
   prevLoaded = true;
