@@ -1,10 +1,11 @@
 rules_version = '2';
 // ERAC 컨텐츠 Firestore 보안 규칙 (2026-12-07 이름 입력·기기당 3회 반영)
-// ADMIN_EMAIL을 관리자 계정 이메일로 바꿔서 Firebase 콘솔 → Firestore → 규칙에 붙여 넣으세요.
+// 관리자 = 이메일/비밀번호로 만든 관리자 계정의 UID (이메일 대신 UID를 써서 공개 저장소에 개인 정보가 남지 않게 함)
+// Firebase 콘솔 → Firestore Database → 규칙 탭에 이 파일 전체를 붙여 넣고 '게시'를 누르세요.
 service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null; }
-    function isAdmin() { return signedIn() && request.auth.token.get('email', '') == 'ADMIN_EMAIL'; }
+    function isAdmin() { return signedIn() && request.auth.uid == 'o8gfeHle91adfedTImPjSmr8pwZ2'; }
     function p(col, id) { return /databases/$(db)/documents/$(col)/$(id); }
     function devCount() { return exists(p('devices', request.auth.uid)) ? get(p('devices', request.auth.uid)).data.count : 0; }
 

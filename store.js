@@ -85,7 +85,9 @@ async function firebaseStore(cfg, onChange) {
       checkDevice(store.mine(), Date.now());
       const roomRef = fs.doc(db, 'rooms', room), devRef = fs.doc(db, 'devices', uid), artRef = fs.doc(db, 'artifacts', artifact.code);
       const depRef = fs.doc(fs.collection(db, 'deposits'));
-      const slot = await withTimeout(fs.runTransaction(db, async (tx) => {
+      // several phones storing into the same room at once: the slower one's stale write is refused by the rules
+      // (count / next must be exactly +1) — read again and retry, the client checks above still stop real refusals
+      const attempt = () => fs.runTransaction(db, async (tx) => {
         const [r, d, a] = await Promise.all([tx.get(roomRef), tx.get(devRef), tx.get(artRef)]);
         const dv = d.exists() ? d.data() : { count: 0 };
         if (dv.count >= LIMITS.perDevice) throw new StoreError('limit', '수장 기회를 모두 썼어요');
@@ -99,7 +101,17 @@ async function firebaseStore(cfg, onChange) {
         tx.set(devRef, { count: dv.count + 1, last: fs.serverTimestamp() });
         tx.set(depRef, { dev: uid, code: artifact.code, name, researcher, room, slot: next, kg, at: fs.serverTimestamp(), hidden: false });
         return next;
-      }, { maxAttempts: 5 }));
+      }, { maxAttempts: 5 });
+      const retrying = async () => {
+        for (let i = 0; ; i++) {
+          try { return await attempt(); }
+          catch (e) {
+            if (e instanceof StoreError || e?.code !== 'permission-denied' || i >= 7) throw e;
+            await new Promise((r) => setTimeout(r, 150 + Math.random() * 350 * (i + 1)));
+          }
+        }
+      };
+      const slot = await withTimeout(retrying(), 15000);
       return { id: depRef.id, room, code: artifact.code, name, researcher, slot, at: Date.now(), dev: uid };
     },
     // ---- admin (signed in with the admin e-mail account) ----

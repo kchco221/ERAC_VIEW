@@ -56,7 +56,7 @@ function resize() {
   renderer.setSize(host.clientWidth, host.clientHeight);
 }
 window.addEventListener('resize', resize);
-renderer.setAnimationLoop(() => { if (trips.length) runTrips(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { if (trips.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
@@ -285,6 +285,26 @@ function fitCamera(obj, box = new THREE.Box3().setFromObject(obj), dir = new THR
   controls.update();
 }
 
+// tapping a room: glide the camera in a little towards it (same viewing angle), ~0.6 s
+let camTween = null;
+function focusRoom(eid) {
+  const s = spaces.get(eid);
+  if (!s || SCREEN) return;
+  s.mesh.geometry.computeBoundingBox();
+  const box = s.mesh.geometry.boundingBox.clone().applyMatrix4(s.mesh.matrixWorld);
+  const center = box.getCenter(new THREE.Vector3());
+  const r = Math.max(4, box.getSize(new THREE.Vector3()).length() / 2);
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  const dist = Math.min(camera.position.distanceTo(controls.target), r * 2.6); // only ever zooms in
+  camTween = { t0: performance.now(), p0: camera.position.clone(), q0: controls.target.clone(), p1: center.clone().add(dir.multiplyScalar(dist)), q1: center };
+}
+function runCamTween() {
+  const k = Math.min(1, (performance.now() - camTween.t0) / 600), e = 1 - (1 - k) ** 3;
+  camera.position.lerpVectors(camTween.p0, camTween.p1, e);
+  controls.target.lerpVectors(camTween.q0, camTween.q1, e);
+  if (k >= 1) camTween = null;
+}
+
 // ---------- floors ----------
 function buildFloorButtons() {
   const nav = $('floors');
@@ -366,7 +386,7 @@ function paintSpaces() {
       else { m.color.copy(heatColor(r)); m.opacity = isSel ? 1 : dim ? 0.4 : 0.8; }
     } else {
       m.color.set(0x1b5fc1);
-      m.opacity = isSel ? 0.35 : 0.05;
+      m.opacity = isSel ? 0.42 : 0.05;
     }
     s.edge.visible = isSel;
   }
@@ -404,7 +424,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     else if (eid) toast('수장고가 아닌 실이에요. 색이 칠해진 수장고를 골라주세요');
     return;
   }
-  if (eid) selectSpace(eid);
+  if (eid) { selectSpace(eid); focusRoom(eid); }
   else if (!hit) closeCard();
 });
 
@@ -439,7 +459,6 @@ function selectSpace(eid) {
     };
     box('보관 유물', `${d.count.toLocaleString('ko-KR')}점`, 'n');
     if (d.capacity) box('수장률', `${Math.round((d.count / d.capacity) * 100)}%`, 'n');
-    if (isStorage(s.num)) box('오늘 청중이 수장', `${(lv?.count || 0).toLocaleString('ko-KR')}점`, 'n');
     if (d.temp != null) box('온도', `${d.temp} °C`, 'v');
     if (d.humidity != null) box('습도', `${d.humidity} %`, 'v');
     body.appendChild(grid);
@@ -976,10 +995,10 @@ $('scanBtn').addEventListener('click', () => openPicker());
 
 function artifactList() {
   const grid = el('div', 'art-grid');
-  const done = new Set((store?.mine() || []).map((d) => d.code));
+  // the same card can be stored again and again (each time with its own name), by anyone
   for (const a of artifacts) {
-    const b = btn(done.has(a.code) ? 'done' : '', null, () => openArtifact(a));
-    b.append(el('span', 'ic', a.icon), el('span', null, a.name), el('span', 'code', done.has(a.code) ? '수장함 ✓' : a.code));
+    const b = btn('', null, () => openArtifact(a));
+    b.append(el('span', 'ic', a.icon), el('span', null, a.name), el('span', 'code', a.code));
     grid.appendChild(b);
   }
   return grid;
@@ -1276,7 +1295,7 @@ function showReveal(dep, eid) {
   for (const [code, c] of Object.entries(live.rooms[s.num]?.items || {})) { const x = artifactByCode(code); if (x && c) chips.appendChild(el('span', 'new', `${x.icon} ${x.name} ${c}`)); }
   const more = left();
   const btns = el('div', 'btn-row');
-  btns.append(btn('btn', '건물 둘러보기', () => { closeReveal(); selectSpace(eid); }));
+  btns.append(btn('btn', '건물 둘러보기', () => { closeReveal(); selectSpace(eid); focusRoom(eid); }));
   if (more > 0) btns.append(btn('btn primary', `다른 유물 수장 · ${more}회`, () => { closeReveal(); openPicker(); }));
   card.append(el('div', 'rv-kick', '✨ 수장 완료'), el('h2', null, roomLabel(s)), el('div', 'sub', `${st?.name || ''} · ${ENV[rooms[s.num]?.env] || ''} · 실 번호 ${s.num}`),
     mineBox, stats, capBar(s.num), chips, recentList(s.num, 3), btns, sloganEl('slogan small'));
