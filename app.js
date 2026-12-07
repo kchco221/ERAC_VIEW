@@ -536,7 +536,7 @@ function selectSpace(eid) {
     box('보관 유물', `${d.count.toLocaleString('ko-KR')}점`, 'n');
     if (d.capacity) box('수장률', `${Math.round((d.count / d.capacity) * 100)}%`, 'n');
     body.appendChild(grid);
-    if (d.items?.length) {
+    if (d.items?.length && !isStorage(s.num)) {
       const chips = document.createElement('div'); chips.className = 'chips';
       for (const [n, c] of d.items) { const sp = document.createElement('span'); sp.textContent = `${n} ${c.toLocaleString('ko-KR')}`; if (catColor[n]) sp.style.borderColor = catColor[n]; chips.appendChild(sp); }
       for (const [code, c] of Object.entries(lv?.items || {})) {
@@ -659,6 +659,7 @@ $('guideOk').addEventListener('click', () => {
 let collection = null;
 const catColor = {};
 const SLOT_W = 0.3;
+const placedTypes = {}; // num -> {artifact type name: count} already on the shelves in the Revit model
 const placedByRoom = {}; // num -> artifacts already on the shelves in the Revit model
 // rooms with no IfcSpace geometry get a box from rooms.json (the shelves' footprint); what stands inside belongs to it
 function inPoly(x, z, poly) {
@@ -691,6 +692,7 @@ function useCollection(c) {
   // what is already on the shelves becomes the room's starting stock
   const per = {};
   for (const a of c.placed) if (a.room) (per[a.room] ||= {})[a.cat] = (per[a.room][a.cat] || 0) + 1;
+  for (const a of c.placed) if (a.room) { const t = (placedTypes[a.room] ||= {}); t[a.name] = (t[a.name] || 0) + 1; }
   for (const [num, cats] of Object.entries(per)) {
     const r = (rooms[num] ||= {});
     r.items = Object.entries(cats).sort((a, b) => b[1] - a[1]);
@@ -1357,7 +1359,36 @@ function recentList(num, n = 4) {
 function roomExtras(num) {
   const box = el('div');
   if (slotsByRoom.has(num)) box.appendChild(capBar(num));
-  box.appendChild(recentList(num));
+  box.appendChild(roomRoster(num));
+  return box;
+}
+// what is in this room: every audience artifact (name, researcher, shelf slot, time; hidden names left out)
+// and the artifacts already placed in the Revit model, counted per type
+function roomRoster(num) {
+  const box = el('div', 'roster');
+  const deps = visibleDeposits(num).filter((d) => !d.hidden).reverse();
+  const hiddenN = visibleDeposits(num).length - deps.length;
+  box.appendChild(el('div', 'r-cap', `청중이 수장한 유물 ${deps.length}점${hiddenN ? ` · 가려진 ${hiddenN}점 제외` : ''}`));
+  if (!deps.length) box.appendChild(el('div', 'r-empty', '아직 없어요'));
+  const list = el('div', 'r-list');
+  const hm = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  for (const d of deps) {
+    const a = artifactByCode(d.code);
+    const sl = slotsByRoom.get(num)?.[d.slot];
+    const r = el('div', 'r-row' + (d.dev === myId() ? ' mine' : ''));
+    const main = el('div', 'r-main');
+    main.append(el('span', 'nm', d.name), el('span', 'who', `${d.researcher} 연구원 · ${a?.name || d.code}`));
+    r.append(el('span', 'ic', a?.icon || '📦'), main, el('span', 'where', `${sl ? `${sl.tier}단 ` : ''}${d.slot + 1}번 칸 · ${hm(d.at)}`));
+    list.appendChild(r);
+  }
+  box.appendChild(list);
+  const types = Object.entries(placedTypes[num] || {}).sort((x, y) => y[1] - x[1]);
+  if (types.length) {
+    box.appendChild(el('div', 'r-cap r-cap2', `모델에 미리 놓인 유물 ${types.reduce((t, [, n]) => t + n, 0).toLocaleString('ko-KR')}점`));
+    const chips = el('div', 'chips');
+    for (const [n, c] of types) chips.appendChild(el('span', null, `${n} ${c.toLocaleString('ko-KR')}`));
+    box.appendChild(chips);
+  }
   return box;
 }
 function showReveal(dep, eid) {
