@@ -47,7 +47,10 @@ function shiftView() {
   const w = host.clientWidth, h = host.clientHeight;
   const card = document.getElementById('card');
   const covered = card && !card.hidden && w < 820 ? card.offsetHeight : 0;
-  if (covered) camera.setViewOffset(w, h, 0, Math.min(covered * 0.5, h * 0.22), w, h);
+  // presenter screen: the live board covers the right side, so centre the model in the space left of it
+  const board = document.getElementById('board');
+  const side = board && !board.hidden && w >= 820 ? Math.max(0, host.getBoundingClientRect().right - board.getBoundingClientRect().left) : 0;
+  if (covered || side) camera.setViewOffset(w, h, side * 0.5, covered ? Math.min(covered * 0.5, h * 0.22) : 0, w, h);
   else camera.clearViewOffset();
 }
 function resize() {
@@ -1423,6 +1426,8 @@ function startScreen() {
   document.body.classList.add('screen');
   $('actions').hidden = true;
   $('board').hidden = false;
+  shiftView();
+  fitCamera(modelRoot, undefined, undefined, 1.25); // a little further out: the model now has the left part of the screen
   heatOn = true;
   controls.autoRotate = true;
   controls.autoRotateSpeed = 0.5;
