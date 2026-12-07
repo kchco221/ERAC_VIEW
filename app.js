@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js?v=12080045';
+import { createStore, LIMITS } from './store.js?v=12080050';
 
 const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -22,7 +22,8 @@ const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '
 const CLIMATE = {
   organic: { t: '20 ± 4 °C', rh: '50~60 %', why: '목기·서화·고서 기준' },
   inorganic: { t: '20 ± 4 °C', rh: '40~50 %', why: '금속 40~50 %, 토기·석기·유리 40~60 % → 둘 다 맞는 범위' },
-  bone: null, // not in the museum table: no official figure found yet
+  // not in the Korean museum table: National Museum of Australia, skeletal remains safe at RH 40-60 %, 10-25 °C; we keep the middle
+  bone: { t: '20 ± 4 °C', rh: '45~55 %', why: '뼈는 유기물(콜라겐)+무기물 복합 재질이라 중간 범위 · 출처: 호주국립박물관 인골 보관 기준(RH 40~60 %, 10~25 °C)의 가운데', src: false },
 };
 const CLIMATE_SRC = '국립중앙박물관 수장고 환경 기준 (박물관보존과학 7호, 2006, 표 1)';
 const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요', organic: '목재·종이 같은 유기물 유물은 2층 유기물시료보관실에 따로 보관해요' };
@@ -512,7 +513,7 @@ function selectSpace(eid) {
     const c = CLIMATE[base.env];
     const env = el('div', 'env climate');
     if (c) {
-      env.append(el('b', null, `권장 온도 ${c.t} · 습도 ${c.rh}`), el('small', null, `${c.why} · 출처: ${CLIMATE_SRC}`));
+      env.append(el('b', null, `권장 온도 ${c.t} · 습도 ${c.rh}`), el('small', null, `${c.why}${c.src === false ? '' : ` · 출처: ${CLIMATE_SRC}`}`));
     } else env.append(el('b', null, '권장 온습도: 공식 기준 확인 중'), el('small', null, '뼈(인골)는 국립중앙박물관 수장고 기준표에 항목이 없어 출처를 찾는 중이에요'));
     body.appendChild(env);
   }
