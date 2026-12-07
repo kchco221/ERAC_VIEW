@@ -417,12 +417,12 @@ function paintSpaces() {
     if (picking) {
       // choosing a vault: storage rooms light up (green = recommended environment), the rest fade out
       if (!isStorage(s.num)) { m.color.set(0x9aa5b1); m.opacity = 0.08; }
-      else { const ok = rooms[s.num].env === picking.a.env && freeSlots(s.num) > 0; m.color.set(ok ? (CLEAN ? 0xff6a13 : 0x22a35a) : 0x9aa5b1); m.opacity = isSel ? 0.85 : ok ? 0.45 : 0.12; }
+      else { const ok = rooms[s.num].env === picking.a.env && freeSlots(s.num) > 0; m.color.set(ok ? (CLEAN ? 0xff6a13 : 0x22a35a) : 0x9aa5b1); m.opacity = isSel ? 0.35 : ok ? 0.45 : 0.12; }
     } else if (heatOn) {
       const r = ratio(s.num);
       const dim = selected && !isSel;
-      if (r === null) { m.color.set(0xb8c2cc); m.opacity = isSel ? 0.55 : dim ? 0.2 : 0.35; }
-      else { m.color.copy(heatColor(r)); m.opacity = isSel ? 1 : dim ? 0.4 : 0.8; }
+      if (r === null) { m.color.set(0xb8c2cc); m.opacity = isSel ? 0.2 : dim ? 0.2 : 0.35; }
+      else { m.color.copy(heatColor(r)); m.opacity = isSel ? 0.3 : dim ? 0.35 : 0.6; } // selected: see-through + outline, so the shelves inside show (채현 12/7)
     } else {
       m.color.set(0x1b5fc1);
       m.opacity = isSel ? 0.42 : 0.05;
