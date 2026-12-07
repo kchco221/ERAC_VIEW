@@ -13,7 +13,9 @@ const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact fami
 const params = new URLSearchParams(location.search);
 const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
 const DEMO = params.has('demo');     // presenter screen also plays the artifact routes (when 채현 demonstrates)
-const ADMIN = params.has('admin');   // reset / hide names / delete deposits
+const ADMIN = params.has('admin');
+const CLEAN = params.has('clean');   // design draft (12/7): quieter colours, thin route, no red columns
+if (CLEAN) document.body.classList.add('clean');   // reset / hide names / delete deposits
 const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '유기물 보관실' };
 const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요', organic: '목재·종이 같은 유기물 유물은 2층 유기물시료보관실에 따로 보관해요' };
 
@@ -201,7 +203,7 @@ function explode(root) {
 // ---------- structure model (02_ERAC_BS.ifc, converted the same way) ----------
 // one combined building: the structural frame sits inside the architecture, same origin and storeys
 const STRUCT_MODEL_URL = 'model/structure.glb.gz';
-const STRUCT_COLORS = { column: 0xd9534f, beam: 0xf0a03c, slab: 0xc5ccd4, wall: 0x8c99a6, stair: 0xb0a48f };
+const STRUCT_COLORS = CLEAN ? { column: 0xd3d7dc, beam: 0xdfe2e6, slab: 0xe4e6e9, wall: 0xc9cdd2, stair: 0xd6d3cc } : { column: 0xd9534f, beam: 0xf0a03c, slab: 0xc5ccd4, wall: 0x8c99a6, stair: 0xb0a48f };
 function addStructure(buf) {
   const { gltf, acc } = parseGlb(buf);
   const mats = {};
@@ -356,7 +358,7 @@ function paintSpaces() {
     if (picking) {
       // choosing a vault: storage rooms light up (green = recommended environment), the rest fade out
       if (!isStorage(s.num)) { m.color.set(0x9aa5b1); m.opacity = 0.08; }
-      else { const ok = rooms[s.num].env === picking.a.env && freeSlots(s.num) > 0; m.color.set(ok ? 0x22a35a : 0x9aa5b1); m.opacity = isSel ? 0.85 : ok ? 0.45 : 0.12; }
+      else { const ok = rooms[s.num].env === picking.a.env && freeSlots(s.num) > 0; m.color.set(ok ? (CLEAN ? 0xff6a13 : 0x22a35a) : 0x9aa5b1); m.opacity = isSel ? 0.85 : ok ? 0.45 : 0.12; }
     } else if (heatOn) {
       const r = ratio(s.num);
       const dim = selected && !isSel;
@@ -481,7 +483,8 @@ function selectSpace(eid) {
 // "적재 하중" block: the slab's max allowable load is the ceiling; how much of it the artifacts use, and what is left
 function structureSection(zoneKey, s, d) {
   const z = structure.zones[zoneKey];
-  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const EMOJI = /^(?:[\p{Extended_Pictographic}\uFE0F\u200D]+\s*)+/u;
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = CLEAN ? String(text).replace(EMOJI, '') : text; return e; };
   const fmt = (n, k = 1) => n.toLocaleString('ko-KR', { maximumFractionDigits: k, minimumFractionDigits: k });
   const A = s.area;
   const items = d.items || [];
@@ -760,9 +763,9 @@ const shownWho = (d) => (d.hidden ? '' : `${d.researcher} 연구원`);
 // Drawn on top of everything (no depth test) so the route reads through walls.
 const trips = [];
 const arriving = new Set(); // deposit ids whose artifact waits until the cart arrives
-const routeMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, depthTest: false, transparent: true, opacity: 0.85 });
-const cartMat = new THREE.MeshBasicMaterial({ color: 0xd9480f, depthTest: false, transparent: true });
-const cartGeo = new THREE.BoxGeometry(0.9, 0.5, 0.6).translate(0, 0.25, 0);
+const routeMat = new THREE.MeshBasicMaterial({ color: CLEAN ? 0x15181d : 0xff7a1a, depthTest: false, transparent: true, opacity: CLEAN ? 0.7 : 0.85 });
+const cartMat = new THREE.MeshBasicMaterial({ color: CLEAN ? 0xff6a13 : 0xd9480f, depthTest: false, transparent: true });
+const cartGeo = CLEAN ? new THREE.CylinderGeometry(0.42, 0.42, 0.12, 32).translate(0, 0.06, 0) : new THREE.BoxGeometry(0.9, 0.5, 0.6).translate(0, 0.25, 0);
 function elevatorXZ() {
   const e = [...spaces.values()].find((x) => /화물용\s*ELEV/i.test(x.name));
   if (!e) return null;
@@ -822,7 +825,7 @@ function startTrip(dep, done, opts = {}) {
     const path = new THREE.CurvePath();
     for (let i = from + 1; i <= to; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1e-6) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
     if (!path.curves.length) return new THREE.Group();
-    const m = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 16), SCREEN ? 0.22 : 0.15, 6, false), routeMat);
+    const m = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 16), CLEAN ? (SCREEN ? 0.1 : 0.07) : SCREEN ? 0.22 : 0.15, 6, false), routeMat);
     m.renderOrder = 20;
     return m;
   };
@@ -879,6 +882,7 @@ function runTrips() {
     if (t.follow) { // the camera rides along with the cart, and the floor in view changes as it climbs
       const cur = storeyOfY(t.cart.position.y - (t.st1.group.position.y || 0));
       if (cur !== t.shown) simFloor(t, cur);
+      const bar = $('simBar'); if (bar) bar.style.width = `${(Math.min(1, (now - t.t0) / t.dur) * 100).toFixed(1)}%`;
       controls.target.lerp(t.cart.position, 0.12);
       camera.position.lerp(t.cart.position.clone().add(followOffset), 0.06);
     }
@@ -918,7 +922,8 @@ function parseCode(text) {
   const m = t.match(/[?&]a=([A-Za-z]\d{2})/) || t.match(/^ERAC:([A-Za-z]\d{2})$/i) || t.match(/^([A-Za-z]\d{2})$/);
   return m ? artifactByCode(m[1]) : null;
 }
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const EMOJI = /^(?:[\p{Extended_Pictographic}\uFE0F\u200D]+\s*)+/u;
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = CLEAN ? String(text).replace(EMOJI, '') : text; return e; };
 const btn = (cls, text, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
 // 을/를 after a word: Hangul syllable with a final consonant takes 을
 const eulReul = (w) => { const c = String(w).trim().slice(-1).charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 && c % 28 ? '을' : '를'; };

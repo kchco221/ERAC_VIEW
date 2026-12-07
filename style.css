@@ -271,3 +271,57 @@ body.screen .board{top:20px;right:20px;bottom:20px;width:520px;display:flex;flex
 body.admin .floors,body.admin .legend,body.admin .struct-legend{display:none}
 .sim-top{padding-right:68px}
 .sim-floor{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-style:normal;font-weight:800;font-size:22px;background:var(--orange);color:#fff;border-radius:12px;padding:6px 10px;min-width:40px;text-align:center}
+.sim-bar{display:none}
+
+/* ===== design draft "clean" (?clean) — one neutral palette, hairlines instead of shadows, orange only for capacity / my artifact ===== */
+body.clean{--ink:#15181d;--quiet:#6b7280;--line:#e6e7ea;--panel:#fff;--accent:#15181d;--hot:#15181d;--orange:#ff6a13;--bg1:#f4f4f5;--bg2:#f4f4f5;letter-spacing:-.1px}
+body.clean #viewer{background:#f4f4f5}
+body.clean .floors,body.clean .legend,body.clean .struct-legend,body.clean .actions button,body.clean .sheet,body.clean .card,body.clean .board,body.clean .picker,body.clean .toast{box-shadow:none!important;border:1px solid var(--line)}
+body.clean .floors{border-radius:10px;padding:3px}
+body.clean .floors button{font-size:12px;padding:8px 10px;color:var(--quiet)}
+body.clean .floors button.on{background:var(--ink);color:#fff}
+body.clean .actions button{border-radius:12px;font-size:14px;font-weight:600;padding:12px 16px}
+body.clean .scan-btn{background:var(--ink);color:#fff;border-color:var(--ink)!important}
+body.clean .heat-btn{background:#fff}
+body.clean .heat-btn[aria-pressed="true"]{background:#fff;color:var(--ink);border-color:var(--ink)!important}
+body.clean .live{background:#fff;color:var(--quiet);border:1px solid var(--line);font-weight:500}
+body.clean .top-slogan b{color:var(--ink)!important}
+body.clean .btn{border-radius:12px;font-weight:600}
+body.clean .btn.primary,body.clean .btn.rec{background:var(--ink)!important;color:#fff!important}
+/* route sim: a quiet caption + progress line */
+body.clean .sim-bar{display:block;position:absolute;left:0;right:0;top:0;height:3px;background:#0000000d}
+body.clean .sim-bar i{display:block;height:100%;width:0;background:var(--orange)}
+body.clean .sim-top{background:#ffffffeb;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px 14px 10px 64px;backdrop-filter:blur(8px)}
+body.clean .sim-top b{font-size:13px;font-weight:600;color:var(--quiet)}
+body.clean .sim-top span{font-size:15px;font-weight:700;color:var(--ink)}
+body.clean .sim-floor{left:12px;right:auto;background:none;color:var(--ink);font-size:26px;font-weight:800;padding:0;min-width:0}
+body.clean .sim-skip{background:none;box-shadow:none;color:var(--quiet);font-weight:600;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+/* reveal: no bounce, no badges */
+body.clean .reveal{background:#15181d33}
+body.clean .rv-card{animation:rise .35s ease-out;box-shadow:none;border-top:1px solid var(--line)}
+@keyframes rise{0%{transform:translateY(40px);opacity:0}100%{transform:none;opacity:1}}
+body.clean .rv-kick{background:none;color:var(--orange);padding:0;font-size:12px;letter-spacing:.4px}
+body.clean .rv-card h2{font-size:24px;letter-spacing:-.5px}
+body.clean .rv-mine{background:#fff;border:0;border-left:3px solid var(--orange);border-radius:0;padding:4px 0 4px 12px}
+body.clean .rv-mine .ic{display:none}
+body.clean .rv-stats div{background:#fff;border:1px solid var(--line)}
+body.clean .rv-stats .big{color:var(--ink);font-weight:700}
+body.clean .cap-bar{height:6px!important}
+body.clean .chip,body.clean .chips span{background:#fff!important;border:1px solid var(--line)!important;color:var(--quiet)!important}
+/* presenter board */
+body.clean .b-row.hot{background:#fff6ef}
+body.clean .b-gauge{height:6px;background:#f1f1f2}
+body.clean .b-count{font-weight:700}
+body.clean .b-total b{color:var(--ink)}
+body.clean .env{background:#f4f4f5;color:var(--ink)}
+body.clean .env.warn,body.clean .env.bad{background:#fff;border:1px solid var(--line);color:var(--quiet)}
+body.clean .pick-bar{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}
+body.clean .steps li{background:none;border-bottom:2px solid var(--line);border-radius:0;color:#a1a1aa;font-weight:600}
+body.clean .steps li.done{background:none;color:var(--quiet);border-color:var(--quiet)}
+body.clean .steps li.on{background:none;color:var(--ink);border-color:var(--ink)}
+body.clean .chips span.new{border-color:var(--orange)!important;color:var(--orange)!important}
+body.clean .pb-top button{background:#f4f4f5;color:var(--ink)}
+body.clean .pb-rooms button{background:#fff;border:1px solid var(--line);font-weight:600}
+body.clean .pb-rooms button.rec{background:var(--ink);color:#fff;border-color:var(--ink)}
+body.clean .pb-rooms button.no{opacity:.45}
+body.clean .toast{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}
