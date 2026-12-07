@@ -1,0 +1,59 @@
+rules_version = '2';
+// ERAC 컨텐츠 Firestore 보안 규칙 (2026-12-07 이름 입력·기기당 3회 반영)
+// ADMIN_EMAIL을 관리자 계정 이메일로 바꿔서 Firebase 콘솔 → Firestore → 규칙에 붙여 넣으세요.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.get('email', '') == 'ADMIN_EMAIL'; }
+    function p(col, id) { return /databases/$(db)/documents/$(col)/$(id); }
+    function devCount() { return exists(p('devices', request.auth.uid)) ? get(p('devices', request.auth.uid)).data.count : 0; }
+
+    // 유물 무게표: 누구나 읽기, 관리자만 쓰기
+    match /artifacts/{code} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 보관실 집계: 수장 1건씩만 늘고, 같은 요청에서 기기 횟수도 함께 늘어야 함
+    match /rooms/{room} {
+      allow read: if true;
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() || (
+        signedIn()
+        && request.resource.data.count == (resource == null ? 0 : resource.data.count) + 1
+        && request.resource.data.next == (resource == null ? 0 : resource.data.next) + 1
+        && request.resource.data.next <= request.resource.data.slots
+        && getAfter(p('devices', request.auth.uid)).data.count == devCount() + 1
+      );
+    }
+
+    // 기기(익명 계정)별 수장 횟수: 최대 3회, 10초 간격
+    match /devices/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
+      allow delete: if isAdmin();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.count == (resource == null ? 0 : resource.data.count) + 1
+        && request.resource.data.count <= 3
+        && request.resource.data.last == request.time
+        && (resource == null || request.time > resource.data.last + duration.value(10, 's'));
+    }
+
+    // 수장 기록: 유물 이름 20자·연구원 이름 10자, 무게는 서버 값, 관리자만 가리기·삭제
+    match /deposits/{id} {
+      allow read: if true;
+      allow delete: if isAdmin();
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden']);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['dev', 'code', 'name', 'researcher', 'room', 'slot', 'kg', 'at', 'hidden'])
+        && request.resource.data.dev == request.auth.uid
+        && request.resource.data.code in ['A01', 'A02', 'A03', 'A04', 'A05', 'A06', 'A07', 'A08']
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20
+        && request.resource.data.researcher is string && request.resource.data.researcher.size() > 0 && request.resource.data.researcher.size() <= 10
+        && request.resource.data.hidden == false
+        && request.resource.data.at == request.time
+        && request.resource.data.kg == get(p('artifacts', request.resource.data.code)).data.kg
+        && getAfter(p('rooms', request.resource.data.room)).data.next == request.resource.data.slot + 1
+        && getAfter(p('devices', request.auth.uid)).data.last == request.time;
+    }
+  }
+}

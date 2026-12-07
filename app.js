@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore } from './store.js';
+import { createStore, LIMITS } from './store.js';
 
 const MODEL_URL = 'model/building.glb.gz'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -12,8 +12,10 @@ const COLLECTION_URL = 'model/collection.json';
 const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact family meshes (tools/artifacts_to_web.mjs) // shelves (tier heights) and artifacts already placed in the Revit model
 const params = new URLSearchParams(location.search);
 const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
-const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '유기물(목재·종이) 보관' };
-const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요', organic: '목재·종이는 4층 유기물 분석실에서 다루는 재질이에요. 이 건물엔 유기물 전용 보관실이 없어 가까운 보관실에 함께 보관해요' };
+const DEMO = params.has('demo');     // presenter screen also plays the artifact routes (when 채현 demonstrates)
+const ADMIN = params.has('admin');   // reset / hide names / delete deposits
+const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '유기물 보관실' };
+const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요', organic: '목재·종이 같은 유기물 유물은 2층 유기물시료보관실에 따로 보관해요' };
 
 const $ = (id) => document.getElementById(id);
 const setMsg = (t) => { $('loadMsg').textContent = t; };
@@ -52,7 +54,7 @@ function resize() {
   renderer.setSize(host.clientWidth, host.clientHeight);
 }
 window.addEventListener('resize', resize);
-renderer.setAnimationLoop(() => { controls.update(); if (flashes.size) runFlashes(); if (trips.length) runTrips(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { if (trips.length) runTrips(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
@@ -69,12 +71,11 @@ let heatOn = false;
 let currentFloor = 'all';
 let artifacts = [];               // the cards handed to the audience (data/artifacts.json)
 let store = null;                 // shared deposit counter (Firebase) or local fallback
-let live = { total: 0, rooms: {} }; // audience deposits: rooms[num] = {count, kg, items:{code:n}}
+let live = { total: 0, rooms: {}, deposits: [] }; // audience deposits: rooms[num] = {count, kg, items, next}, deposits = [{id, room, slot, code, name, researcher, dev, at, hidden}]
 let picking = null;               // artifact being placed, while the user chooses a vault
 let cardMode = 'room';            // what #card shows: 'room' info or 'confirm' deposit
 let exploded = false;             // floors pulled apart (presenter screen)
 const flashes = new Map();        // eid -> start time, green pulse after a deposit
-const mine = (() => { try { return JSON.parse(localStorage.getItem('eracMine')) || {}; } catch { return {}; } })(); // code -> room stored from this phone
 
 // ---------- load ----------
 // The IFC is converted ahead of time (tools/ifc_to_web.mjs): geometry merged per storey, one node per IfcSpace
@@ -164,6 +165,7 @@ async function load() {
     }
   }
   storeys.sort((a, b) => a.id - b.id);
+  addVirtualRooms();
   if (structBuf) addStructure(structBuf);
   if (artBuf) readArtifactMeshes(artBuf);
   buildSlots();
@@ -173,10 +175,11 @@ async function load() {
   fitCamera(root);
   buildFloorButtons();
   setMsg('참여 현황 연결 중…');
-  store = await createStore({ live: SCREEN, onChange: onLive });
+  store = await createStore({ onChange: onLive });
   liveTag();
   $('loading').hidden = true;
   if (SCREEN) return startScreen();
+  if (ADMIN) return startAdmin();
 
   const deep = artifactByCode(params.get('a')); // card QR opened with the phone's own camera app
   let seenGuide = false;
@@ -311,7 +314,7 @@ function showFloor(key) {
     s.group.visible = key === 'all' || i <= idx;
     // hide the slab/roof of the selected floor's ceiling: show only up to the chosen floor
     s.group.traverse((o) => {
-      if (o.isSprite) { o.visible = key !== 'all' || exploded; return; }
+      if (o.isSprite) { o.visible = key !== 'all' || (exploded && !SCREEN); return; } // the projector board lists the rooms; labels would pile up
       if (!o.isMesh) return;
       if (o.userData.type === CEILING) o.visible = key === 'all' && !exploded;
       if (o.userData.kind === 'beam') o.visible = key === 'all' && !exploded; // beams sit at ceiling height and cover the rooms
@@ -353,7 +356,7 @@ function paintSpaces() {
     if (picking) {
       // choosing a vault: storage rooms light up (green = recommended environment), the rest fade out
       if (!isStorage(s.num)) { m.color.set(0x9aa5b1); m.opacity = 0.08; }
-      else { m.color.set(rooms[s.num].env === picking.env ? 0x22a35a : 0x1b5fc1); m.opacity = isSel ? 0.85 : 0.45; }
+      else { const ok = rooms[s.num].env === picking.a.env && freeSlots(s.num) > 0; m.color.set(ok ? 0x22a35a : 0x9aa5b1); m.opacity = isSel ? 0.85 : ok ? 0.45 : 0.12; }
     } else if (heatOn) {
       const r = ratio(s.num);
       const dim = selected && !isSel;
@@ -393,8 +396,9 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   // first visible thing under the finger; a room only counts if nothing (roof, wall) is in front of it
   const hit = ray.intersectObjects(scene.children, true).find((h) => h.object.isMesh && isVisible(h.object));
   const eid = hit && hit.object.userData.type === SPACE ? hit.object.userData.eid : null;
+  if (hit?.object.userData.dep && !picking) return showDepositInfo(hit.object.userData.dep);
   if (picking) {
-    if (eid && isStorage(spaces.get(eid).num)) openConfirm(eid);
+    if (eid && isStorage(spaces.get(eid).num)) tryRoom(eid);
     else if (eid) toast('수장고가 아닌 실이에요. 색이 칠해진 수장고를 골라주세요');
     return;
   }
@@ -414,13 +418,13 @@ function selectSpace(eid) {
   $('cTag').textContent = isStorage(s.num) ? `수장고 · ${ENV[base.env] || ''}` : '선택한 실 · IfcSpace';
   $('cNote').textContent = '※ 프로토타입 · 기존 유물 수치는 가상 값입니다';
   $('cName').textContent = s.name;
-  $('cFloor').textContent = `${st ? st.name + ' · ' : ''}IFC 실 번호 ${s.num} · ${s.area.toFixed(1)} m²`;
+  $('cFloor').textContent = `${st ? st.name + ' · ' : ''}${s.virtual ? '실 번호' : 'IFC 실 번호'} ${s.num} · ${s.area.toFixed(1)} m²${s.virtual ? ' · 선반 위치로 만든 임시 범위' : ''}`;
   const body = $('cBody');
   body.replaceChildren();
   if (!d.count) {
     const p = document.createElement('div');
     p.className = 'empty';
-    p.textContent = isStorage(s.num) ? '아직 이 보관실에 수장된 유물이 없어요. 유물 카드를 스캔해 넣어보세요!' : '유물 보관실이 아닌 실이에요.';
+    p.textContent = isStorage(s.num) ? '아직 이 보관실에 수장된 유물이 없어요. 유물 카드를 골라 넣어보세요!' : '유물 보관실이 아닌 실이에요.';
     body.appendChild(p);
   } else {
     const grid = document.createElement('div');
@@ -447,6 +451,7 @@ function selectSpace(eid) {
       body.appendChild(chips);
     }
   }
+  if (isStorage(s.num)) body.appendChild(roomExtras(s.num));
   // storage rooms with a structural result get two tabs: 유물 / 구조 — keeps the card short on phones
   if (d.zone && structure?.zones?.[d.zone]) {
     const artifactPart = document.createElement('div');
@@ -553,14 +558,27 @@ $('guideOk').addEventListener('click', () => {
 
 // ---------- shelves: where stored artifacts go ----------
 // collection.json comes from the IFC: every shelf with its board heights, and the artifacts already on them.
-// Each board is cut into slots; slots under an existing artifact are taken. The n-th audience deposit in a room
-// goes to the room's n-th free slot, so every phone draws the same shelves from the same shared counts.
+// Each board is cut into slots; slots under an existing artifact are taken. The server gives every deposit a slot
+// number (the room's n-th free slot), so every phone and the presenter screen draw the same shelves.
 let collection = null;
 const catColor = {};
 const SLOT_W = 0.3;
+const placedByRoom = {}; // num -> artifacts already on the shelves in the Revit model
+// rooms with no IfcSpace geometry get a box from rooms.json (the shelves' footprint); what stands inside belongs to it
+function virtualRoomAt(x, y, z) {
+  for (const [num, r] of Object.entries(rooms)) {
+    if (!r?.box) continue;
+    const [[x0, z0], [x1, z1]] = r.box;
+    if (Math.abs(y - r.floor) < 1.6 && x >= x0 && x <= x1 && z >= z0 && z <= z1) return num;
+  }
+  return null;
+}
 function useCollection(c) {
   collection = c;
   for (const k of c.categories) catColor[k.name] = k.color;
+  const at = (o) => [(o.mn[0] + o.mx[0]) / 2, o.mn[1], (o.mn[2] + o.mx[2]) / 2];
+  for (const sh of c.shelves) if (!sh.room) sh.room = virtualRoomAt(...at(sh));
+  for (const a of c.placed) if (!a.room) a.room = virtualRoomAt(...at(a));
   // what is already on the shelves becomes the room's starting stock
   const per = {};
   for (const a of c.placed) if (a.room) (per[a.room] ||= {})[a.cat] = (per[a.room][a.cat] || 0) + 1;
@@ -568,9 +586,31 @@ function useCollection(c) {
     const r = (rooms[num] ||= {});
     r.items = Object.entries(cats).sort((a, b) => b[1] - a[1]);
     r.count = r.items.reduce((t, [, n]) => t + n, 0);
+    placedByRoom[num] = r.count;
   }
 }
-const slotsByRoom = new Map(); // num -> [{x, y, z, w, d, h}]
+// box-shaped stand-in for a storage room the IFC has no geometry for
+function addVirtualRooms() {
+  for (const [num, r] of Object.entries(rooms)) {
+    if (!r?.box) continue;
+    const st = storeys.reduce((b, s) => (Math.abs(s.elevation - r.floor) < Math.abs(b.elevation - r.floor) ? s : b), storeys[0]);
+    const [[x0, z0], [x1, z1]] = r.box, h = 2.6;
+    const bg = new THREE.BoxGeometry(x1 - x0, h, z1 - z0).translate((x0 + x1) / 2, r.floor + h / 2, (z0 + z1) / 2);
+    const key = `v:${num}`;
+    const obj = new THREE.Mesh(bg, spaceIdle());
+    obj.userData = { eid: key, type: SPACE };
+    obj.renderOrder = 2;
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(bg), new THREE.LineBasicMaterial({ color: 0x1b5fc1 }));
+    edge.visible = false;
+    obj.add(edge, makeLabel(r.name, bg));
+    spaces.set(key, { num, name: r.name, storeyId: st.id, mesh: obj, edge, area: (x1 - x0) * (z1 - z0), virtual: true });
+    st.group.add(obj);
+  }
+}
+const spaceByNum = (num) => [...spaces.values()].find((x) => x.num === num);
+const eidByNum = (num) => [...spaces].find(([, x]) => x.num === num)?.[0];
+
+const slotsByRoom = new Map(); // num -> [{x, y, z, w, d, h, tier}]
 function buildSlots() {
   if (!collection) return;
   const byRoom = new Map();
@@ -591,7 +631,7 @@ function buildSlots() {
           const x = alongX ? sh.mn[0] + t * len : (sh.mn[0] + sh.mx[0]) / 2;
           const z = alongX ? (sh.mn[2] + sh.mx[2]) / 2 : sh.mn[2] + t * len;
           const taken = collection.placed.some((a) => a.room === num && a.mn[1] < h + 0.15 && a.mx[1] > h && x > a.mn[0] - 0.05 && x < a.mx[0] + 0.05 && z > a.mn[2] - 0.05 && z < a.mx[2] + 0.05);
-          if (!taken && clear > 0.12) slots.push({ x, y: h, z, alongX, w: Math.min(len / n, SLOT_W) * 0.85, d: depth * 0.8, h: Math.min(clear - 0.04, 0.3), eye: Math.abs(h - floorY - 1.2) });
+          if (!taken && clear > 0.12) slots.push({ x, y: h, z, alongX, w: Math.min(len / n, SLOT_W) * 0.85, d: depth * 0.8, h: Math.min(clear - 0.04, 0.3), tier: ti + 1 });
         }
       });
     });
@@ -601,13 +641,14 @@ function buildSlots() {
   }
 }
 const depositGroup = new THREE.Group();
-const catMats = {};
+const catMats = {}, mineMats = {};
 const catMat = (cat) => catMats[cat] ||= new THREE.MeshLambertMaterial({ color: catColor[cat] || '#619e75', emissive: catColor[cat] || '#619e75', emissiveIntensity: 0.25, side: THREE.DoubleSide, flatShading: true });
-// weight class (team table): <1 kg tiny, 1–5 small, 5–20 medium, 20+ large
+const mineMat = (cat) => mineMats[cat] ||= new THREE.MeshLambertMaterial({ color: catColor[cat] || '#619e75', emissive: 0xff7a1a, emissiveIntensity: 0.55, side: THREE.DoubleSide, flatShading: true });
+const outlineMat = new THREE.LineBasicMaterial({ color: 0xff6a00 });
 const sizeFor = (kg) => (kg < 1 ? 0.6 : kg < 5 ? 0.75 : kg < 20 ? 0.9 : 1);
 
 // real artifact shapes: one mesh per Revit family, origin at the bottom centre, real size in metres
-const artGeo = {}; // type -> {geo, size:[x,y,z]}
+const artGeo = {}; // type -> {geo, size:[x,y,z], edges}
 function readArtifactMeshes(buf) {
   const { gltf, acc } = parseGlb(buf);
   for (const node of gltf.nodes) {
@@ -656,55 +697,60 @@ function drawPlaced() {
     g.st.arch.add(im);
   }
 }
+const myId = () => store?.uid;
+let holdSince = 0; // while my own deposit is being sent, keep my newest artifacts off the shelf until the cart brings them
 function drawDeposits() {
-  if (!slotsByRoom.size) return;
-  if (!depositGroup.parent && storeys.length) modelRoot.add(depositGroup);
+  if (!slotsByRoom.size || !modelRoot) return;
+  if (!depositGroup.parent) modelRoot.add(depositGroup);
   depositGroup.clear();
-  for (const [num, r] of Object.entries(live.rooms)) {
-    const slots = slotsByRoom.get(num);
-    const sp = [...spaces.values()].find((x) => x.num === num);
-    if (!slots || !sp) continue;
+  for (const dep of live.deposits) {
+    const slots = slotsByRoom.get(dep.room);
+    const sp = spaceByNum(dep.room);
+    const sl = slots?.[dep.slot];
+    if (!sl || !sp) continue;
     const st = storeys.find((x) => x.id === sp.storeyId);
-    let i = 0;
-    for (const code of Object.keys(r.items || {}).sort()) {
-      const a = artifactByCode(code);
-      for (let n = 0; n < r.items[code] && i < slots.length; n++, i++) {
-        const sl = slots[i];
-        const shape = artGeo[a?.model];
-        const fx = sl.alongX ? sl.w : sl.d, fz = sl.alongX ? sl.d : sl.w; // free space in the slot
-        let m;
-        if (shape) {
-          // real size, shrunk only when it does not fit the slot (a big vase on a low board)
-          const [sx, sy, sz] = shape.size;
-          const k = Math.min(1, fx / sx, sl.h / sy, fz / sz, fx / sz, fz / sx);
-          m = new THREE.Mesh(shape.geo, catMat(a?.cat));
-          m.scale.setScalar(k);
-          m.position.set(sl.x, sl.y, sl.z);
-        } else {
-          const k = sizeFor(a?.weightKg ?? 4);
-          m = new THREE.Mesh(unitBox, catMat(a?.cat));
-          m.scale.set(fx * k, sl.h * k, fz * k);
-          m.position.set(sl.x, sl.y, sl.z);
-        }
-        m.position.y += st?.group.position.y || 0; // exploded floors on the presenter screen
-        m.userData.deposit = num;
-        m.userData.key = `${num}|${code}|${n}`;
-        if (arriving.has(m.userData.key)) m.userData.hold = true; // still riding the elevator
-        depositGroup.add(m);
-      }
+    const a = artifactByCode(dep.code);
+    const shape = artGeo[a?.model];
+    const mine = dep.dev === myId();
+    const fx = sl.alongX ? sl.w : sl.d, fz = sl.alongX ? sl.d : sl.w; // free space in the slot
+    let m;
+    if (shape) {
+      // real size, shrunk only when it does not fit the slot (a big vase on a low board)
+      const [sx, sy, sz] = shape.size;
+      const k = Math.min(1, fx / sx, sl.h / sy, fz / sz, fx / sz, fz / sx);
+      m = new THREE.Mesh(shape.geo, mine ? mineMat(a?.cat) : catMat(a?.cat));
+      m.scale.setScalar(k);
+      if (mine) m.add(new THREE.LineSegments(shape.edges ||= new THREE.EdgesGeometry(shape.geo, 35), outlineMat));
+    } else {
+      const k = sizeFor(a?.weightKg ?? 4);
+      m = new THREE.Mesh(unitBox, mine ? mineMat(a?.cat) : catMat(a?.cat));
+      m.scale.set(fx * k, sl.h * k, fz * k);
     }
+    m.position.set(sl.x, sl.y + (st?.group.position.y || 0), sl.z); // + exploded floors on the presenter screen
+    m.userData = { deposit: dep.room, key: dep.id, dep, hold: arriving.has(dep.id) || (holdSince && mine && dep.at >= holdSince - 5000) };
+    depositGroup.add(m);
   }
   // deposits follow floor visibility like everything else
-  for (const m of depositGroup.children) { const sp = [...spaces.values()].find((x) => x.num === m.userData.deposit); m.visible = !m.userData.hold && !!sp && isVisible(sp.mesh); }
+  for (const m of depositGroup.children) { const sp = spaceByNum(m.userData.deposit); m.visible = !m.userData.hold && !!sp && isVisible(sp.mesh); }
 }
-const freeSlots = (num) => Math.max(0, (slotsByRoom.get(num)?.length || 0) - (live.rooms[num]?.count || 0));
+const freeSlots = (num) => Math.max(0, (slotsByRoom.get(num)?.length || 0) - (live.rooms[num]?.next || 0));
+// shelf capacity of a room: Revit artifacts + audience artifacts, out of every slot on its shelves
+function capacity(num) {
+  const placed = placedByRoom[num] || 0;
+  const cap = placed + (slotsByRoom.get(num)?.length || 0);
+  const used = placed + (live.rooms[num]?.count || 0);
+  return { cap, used, pct: cap ? Math.min(100, (used / cap) * 100) : 0 };
+}
+const visibleDeposits = (num) => live.deposits.filter((d) => !num || d.room === num);
+const shownName = (d) => (d.hidden ? '(가려진 이름)' : `'${d.name}'`);
+const shownWho = (d) => (d.hidden ? '' : `${d.researcher} 연구원`);
 
 // ---------- artifact route: loading dock → freight elevator → storage room → shelf ----------
 // A cart with the artifact drives in at 1F, rides the freight elevator (shafts are closed by slabs in the model;
 // the cart simply passes through), crosses to the room and sets the artifact on its shelf slot.
 // Drawn on top of everything (no depth test) so the route reads through walls.
 const trips = [];
-const arriving = new Set(); // deposit keys whose box waits until the cart arrives
+const arriving = new Set(); // deposit ids whose artifact waits until the cart arrives
 const routeMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, depthTest: false, transparent: true, opacity: 0.85 });
 const cartMat = new THREE.MeshBasicMaterial({ color: 0xd9480f, depthTest: false, transparent: true });
 const cartGeo = new THREE.BoxGeometry(0.9, 0.5, 0.6).translate(0, 0.25, 0);
@@ -715,17 +761,15 @@ function elevatorXZ() {
   const c = e.mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
   return [c.x, c.z];
 }
-function startTrip(num, code, done, index) {
-  const sp = [...spaces.values()].find((x) => x.num === num);
+function startTrip(dep, done, opts = {}) {
+  const sp = spaceByNum(dep.room);
   const ev = elevatorXZ();
   const st1 = storeys.find((x) => x.name === '1F') || storeys[1] || storeys[0];
   const st = sp && storeys.find((x) => x.id === sp.storeyId);
-  if (!sp || !ev || !st) { done?.(); return; }
-  const n = index ?? (live.rooms[num]?.items?.[code] || 1) - 1;
-  const key = `${num}|${code}|${n}`;
-  arriving.add(key);
+  if (!sp || !ev || !st) { arriving.delete(dep.id); drawDeposits(); done?.(); return null; }
+  arriving.add(dep.id);
   drawDeposits();
-  const slot = depositGroup.children.find((m) => m.userData.key === key);
+  const slot = depositGroup.children.find((m) => m.userData.key === dep.id);
   sp.mesh.geometry.computeBoundingBox();
   const rc = sp.mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
   const y1 = st1.elevation + st1.group.position.y + 0.3, yT = st.elevation + st.group.position.y + 0.3;
@@ -741,7 +785,7 @@ function startTrip(num, code, done, index) {
   for (let i = 1; i < pts.length; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1e-6) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
   const line = new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(8, path.curves.length * 16), SCREEN ? 0.22 : 0.15, 6, false), routeMat);
   line.renderOrder = 20;
-  const a = artifactByCode(code);
+  const a = artifactByCode(dep.code);
   const cart = new THREE.Group();
   cart.scale.setScalar(SCREEN ? 2 : 1.4);
   const body = new THREE.Mesh(cartGeo, cartMat); body.renderOrder = 21;
@@ -752,11 +796,15 @@ function startTrip(num, code, done, index) {
     art.scale.setScalar(Math.min(2.5, 0.7 / Math.max(...shape.size))); art.position.y = 0.5; art.renderOrder = 22;
     cart.add(art);
   }
+  cart.position.copy(pts[0]);
   modelRoot.add(line, cart);
   const lens = pts.slice(1).map((p, i) => p.distanceTo(pts[i]));
   const total = lens.reduce((t, x) => t + x, 0);
-  trips.push({ key, pts, lens, total, line, cart, t0: performance.now(), dur: (SCREEN ? 7000 : 6000) + Math.min(total, 60) * 40, done });
+  const trip = { key: dep.id, pts, lens, total, line, cart, t0: performance.now(), dur: Math.min(9000, (SCREEN ? 7000 : 6000) + total * 40), done, follow: opts.follow, onStep: opts.onStep, step: -1 };
+  trips.push(trip);
+  return trip;
 }
+const followOffset = new THREE.Vector3(10, 13, 14);
 function runTrips() {
   const now = performance.now();
   for (let i = trips.length - 1; i >= 0; i--) {
@@ -766,8 +814,14 @@ function runTrips() {
     let d = e * t.total, j = 0;
     while (j < t.lens.length - 1 && d > t.lens[j]) { d -= t.lens[j]; j++; }
     t.cart.position.lerpVectors(t.pts[j], t.pts[j + 1], t.lens[j] ? Math.min(1, d / t.lens[j]) : 1);
+    if (t.onStep && j !== t.step) { t.step = j; t.onStep(j); }
+    if (t.follow) { // the camera rides along with the cart
+      controls.target.lerp(t.cart.position, 0.12);
+      camera.position.lerp(t.cart.position.clone().add(followOffset), 0.06);
+    }
     if (k >= 1) {
       modelRoot.remove(t.line, t.cart);
+      t.line.geometry.dispose();
       arriving.delete(t.key);
       trips.splice(i, 1);
       drawDeposits();
@@ -776,8 +830,7 @@ function runTrips() {
   }
 }
 
-// ---------- slab load of a vault ----------
-// cap = max allowable floor load (Robot result, design rebar ratio) × floor area; used = racks + stored artifacts
+// ---------- slab load of a vault (reference only: the audience check uses free shelf slots) ----------
 function roomLoad(num, area) {
   const d = rooms[num] || {};
   const z = structure?.zones?.[d.zone];
@@ -787,7 +840,7 @@ function roomLoad(num, area) {
   const rackT = (loading.rack_kPa * area) / 9.81;
   let i = z.rho_applied != null ? structure.rho.indexOf(z.rho_applied) : -1;
   const temp = i < 0;
-  if (temp) { // final ratio not decided yet: smallest one that carries what is already stored
+  if (temp) {
     i = structure.rho.findIndex((_, k) => (z.q_kPa[k] * area) / 9.81 > rackT + baseKg / 1000);
     if (i < 0) i = structure.rho.length - 1;
   }
@@ -795,7 +848,7 @@ function roomLoad(num, area) {
   return { zone: d.zone, rho: structure.rho[i], temp, capT, rackT, baseKg, liveKg, usedT: rackT + (baseKg + liveKg) / 1000 };
 }
 
-// ---------- audience: scan a card → pick a vault → check the load → store ----------
+// ---------- audience: card → name it → pick a room → store → route → reveal ----------
 const artifactByCode = (code) => (code ? artifacts.find((a) => a.code === String(code).toUpperCase()) : null);
 function parseCode(text) {
   const t = String(text || '').trim();
@@ -803,7 +856,18 @@ function parseCode(text) {
   return m ? artifactByCode(m[1]) : null;
 }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const fmt1 = (n) => n.toLocaleString('ko-KR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const btn = (cls, text, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+// 을/를 after a word: Hangul syllable with a final consonant takes 을
+const eulReul = (w) => { const c = String(w).trim().slice(-1).charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 && c % 28 ? '을' : '를'; };
+const SLOGAN = ['Artifact Meets Architecture', '유물 정보와 건축 정보가 만나는 BIM 통합관리'];
+const sloganEl = (cls = 'slogan') => { const s = el('div', cls); s.append(el('b', null, SLOGAN[0]), el('span', null, SLOGAN[1])); return s; };
+const left = () => Math.max(0, LIMITS.perDevice - (store?.mine().length || 0));
+const quota = () => el('div', 'quota', `이 휴대폰으로 수장할 수 있는 횟수 ${left()}/${LIMITS.perDevice}회`);
+function stepsBar(n) {
+  const bar = el('ol', 'steps');
+  ['유물', '이름', '보관실', '수장'].forEach((t, i) => { const li = el('li', i + 1 === n ? 'on' : i + 1 < n ? 'done' : '', t); bar.appendChild(li); });
+  return bar;
+}
 
 let stream = null, scanTimer = 0;
 function stopCam() {
@@ -825,19 +889,21 @@ function closeSheet() {
   document.body.classList.remove('sheet-open');
 }
 $('sheetClose').addEventListener('click', closeSheet);
-$('scanBtn').addEventListener('click', openScan);
+$('scanBtn').addEventListener('click', () => openPicker());
 
 function artifactList() {
   const grid = el('div', 'art-grid');
+  const done = new Set((store?.mine() || []).map((d) => d.code));
   for (const a of artifacts) {
-    const b = el('button');
-    b.type = 'button';
-    if (mine[a.code]) b.classList.add('done');
-    b.append(el('span', 'ic', a.icon), el('span', null, a.name), el('span', 'code', a.code));
-    b.addEventListener('click', () => openArtifact(a));
+    const b = btn(done.has(a.code) ? 'done' : '', null, () => openArtifact(a));
+    b.append(el('span', 'ic', a.icon), el('span', null, a.name), el('span', 'code', done.has(a.code) ? '수장함 ✓' : a.code));
     grid.appendChild(b);
   }
   return grid;
+}
+function openPicker() {
+  const cam = btn('btn', '📷 카메라로 카드 QR 읽기', openScan);
+  openSheet(stepsBar(1), el('h2', null, '수장할 유물 카드를 골라 주세요'), el('div', 'sub', '받은 카드의 QR을 휴대폰 카메라 앱으로 찍어도 바로 열려요'), artifactList(), cam, quota());
 }
 
 async function openScan() {
@@ -848,11 +914,8 @@ async function openScan() {
   const msg = el('p', 'cam-msg', '카메라 켜는 중…');
   const list = artifactList();
   list.hidden = true;
-  const toggle = el('button', 'btn', '카메라 대신 목록에서 고르기');
-  toggle.type = 'button';
-  toggle.addEventListener('click', () => { list.hidden = !list.hidden; if (!list.hidden) list.scrollIntoView({ behavior: 'smooth' }); });
-  openSheet(el('h2', null, '유물 카드의 QR을 비춰주세요'), el('div', 'sub', '나눠드린 카드 아래쪽 QR 코드를 네모 안에 맞추면 자동으로 읽어요'), cam, msg, toggle, list);
-
+  const toggle = btn('btn', '카메라 대신 목록에서 고르기', () => { list.hidden = !list.hidden; if (!list.hidden) list.scrollIntoView({ behavior: 'smooth' }); });
+  openSheet(el('h2', null, '유물 카드의 QR을 비춰주세요'), el('div', 'sub', '카드 QR 코드를 네모 안에 맞추면 자동으로 읽어요'), cam, msg, toggle, list);
   if (!navigator.mediaDevices?.getUserMedia || !window.jsQR) {
     cam.hidden = toggle.hidden = true; msg.textContent = '이 브라우저에서는 카메라를 쓸 수 없어요. 목록에서 골라주세요'; list.hidden = false; return;
   }
@@ -871,7 +934,7 @@ async function openScan() {
   const tick = (t) => {
     if (!stream) return;
     scanTimer = requestAnimationFrame(tick);
-    if (t - last < 120 || video.readyState < 2) return; // ~8 reads a second is plenty
+    if (t - last < 120 || video.readyState < 2) return;
     last = t;
     const w = Math.min(480, video.videoWidth), h = Math.round((video.videoHeight / video.videoWidth) * w);
     if (!w || !h) return;
@@ -886,52 +949,99 @@ async function openScan() {
   scanTimer = requestAnimationFrame(tick);
 }
 
-function openArtifact(a) {
+const weightClass = (kg) => (kg < 1 ? '초소형' : kg < 5 ? '소형' : kg < 20 ? '중형' : kg < 50 ? '대형' : '중량');
+function artHead(a) {
   const ph = el('div', 'ph');
   if (a.photo) { const img = el('img'); img.src = a.photo; img.alt = a.name; ph.appendChild(img); } else ph.textContent = a.icon;
-  const info = el('div');
-  const wc = a.weightKg < 1 ? '초소형' : a.weightKg < 5 ? '소형' : a.weightKg < 20 ? '중형' : a.weightKg < 50 ? '대형' : '중량';
-  info.append(el('h2', null, a.name), el('div', 'meta', `${a.era} · ${a.cat || a.material} · 카드 ${a.code}`), el('div', 'meta', `${wc} 유물 · 포장 포함 약 ${a.weightKg} kg`));
   if (catColor[a.cat]) ph.style.boxShadow = `inset 0 0 0 4px ${catColor[a.cat]}`;
+  const info = el('div');
+  info.append(el('h2', null, a.name), el('div', 'meta', `${a.era} · ${a.cat || a.material} · 카드 ${a.code}`), el('div', 'meta', `${weightClass(a.weightKg)} 유물 · 포장 포함 약 ${a.weightKg} kg`));
   const head = el('div', 'art');
   head.append(ph, info);
-  const envBox = el('div', 'env', `권장 보관: ${ENV[a.env]} — ${ENV_WHY[a.env]}`);
-  const nodes = [head, envBox];
-  if (mine[a.code]) {
-    const sp = [...spaces.values()].find((x) => x.num === mine[a.code]);
-    nodes.push(el('div', 'env warn', `이미 ${sp ? roomLabel(sp) : mine[a.code]}에 수장한 유물이에요`));
-    const again = el('button', 'btn', '다른 카드 스캔'); again.type = 'button'; again.addEventListener('click', openScan);
-    nodes.push(again);
+  return head;
+}
+function openArtifact(a) {
+  const nodes = [stepsBar(1), artHead(a), el('div', 'env', `보관 환경: ${ENV[a.env]} — ${ENV_WHY[a.env]}`)];
+  if (left() <= 0) {
+    nodes.push(el('div', 'env warn', `이 휴대폰으로 수장할 수 있는 ${LIMITS.perDevice}번을 모두 썼어요. 건물에서 내 유물(주황 테두리)을 찾아보세요!`));
+    nodes.push(btn('btn', '내가 수장한 유물 보기', showMine));
   } else {
-    const go = el('button', 'btn primary', '수장고 고르기'); go.type = 'button'; go.addEventListener('click', () => startPick(a));
-    const again = el('button', 'btn', '다른 카드 스캔'); again.type = 'button'; again.addEventListener('click', openScan);
-    nodes.push(go, again);
+    nodes.push(btn('btn primary', '다음 · 유물에 이름 붙이기', () => openNaming(a)));
+    nodes.push(btn('btn', '다른 카드 고르기', openPicker));
   }
+  nodes.push(quota());
   openSheet(...nodes);
 }
 
+// ---- step 2: the audience names their artifact (one family IFC → many individual artifacts) ----
+const BAD = ['시발', '씨발', '씨바', 'ㅅㅂ', 'ㅆㅂ', '병신', 'ㅂㅅ', '븅신', '좆', '존나', '졸라', '개새', '개색', '새끼', '쌔끼', 'ㅅㄲ', '미친놈', '미친년', '지랄', '염병', '엠창', '느금', '니미', '애미', '애비', '섹스', '보지', '자지', '꺼져', '닥쳐', '등신', '찐따', '한남', '김치녀', '일베', 'fuck', 'shit', 'bitch', 'sex', 'porn'];
+const isBad = (s) => { const t = s.toLowerCase().replace(/[^\p{L}]/gu, ''); return BAD.some((w) => t.includes(w)); };
+const cleanText = (s, max) => [...String(s || '').normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\p{Extended_Pictographic}️‍]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('');
+function field(label, max, placeholder, value) {
+  const wrap = el('label', 'field');
+  const top = el('div', 'f-top');
+  const count = el('span', 'count', `0/${max}`);
+  top.append(el('span', null, label), count);
+  const input = el('input');
+  input.type = 'text'; input.maxLength = max; input.placeholder = placeholder; input.value = value || '';
+  input.autocomplete = 'off'; input.enterKeyHint = 'next';
+  const upd = () => { count.textContent = `${[...input.value].length}/${max}`; };
+  input.addEventListener('input', upd); upd();
+  wrap.append(top, input);
+  return { wrap, input };
+}
+function openNaming(a, prev = {}) {
+  if (left() <= 0) return openArtifact(a);
+  const n = field('유물 이름', LIMITS.nameMax, `비우면 "${a.name} #번호"`, prev.name);
+  const r = field('연구원 이름', LIMITS.researcherMax, '비우면 "익명 연구원"', prev.researcher);
+  const err = el('div', 'env bad'); err.hidden = true;
+  const go = btn('btn primary', '다음 · 보관실 고르기', () => {
+    const name = cleanText(n.input.value, LIMITS.nameMax), researcher = cleanText(r.input.value, LIMITS.researcherMax);
+    if (isBad(name) || isBad(researcher)) { err.textContent = '쓸 수 없는 말이 들어 있어요. 다른 이름을 써 주세요'; err.hidden = false; return; }
+    startPick(a, { name: name || `${a.name} #${(live.total || 0) + 1}`, researcher: researcher || '익명', typed: { name, researcher } });
+  });
+  n.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') r.input.focus(); });
+  r.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+  openSheet(stepsBar(2), artHead(a), el('div', 'sub', '같은 유물 모델이라도 붙인 이름으로 하나뿐인 유물이 돼요. 이름은 건물 선반과 발표 화면에 보여요'), n.wrap, r.wrap, err, go, btn('btn', '뒤로', () => openArtifact(a)));
+}
+
+// ---- step 3: rooms ranked — right environment first, then the most free slots ----
 function storageSpaces() {
   return [...spaces].filter(([, s]) => isStorage(s.num)).sort((a, b) => a[1].num.localeCompare(b[1].num));
 }
-function startPick(a) {
+function rankRooms(a) {
+  return storageSpaces().map(([eid, s]) => ({ eid, s, ok: rooms[s.num].env === a.env, free: freeSlots(s.num) }))
+    .sort((x, y) => (y.ok - x.ok) || ((y.free > 0) - (x.free > 0)) || (y.free - x.free));
+}
+function whyNot(a, num) {
+  if (rooms[num].env !== a.env) return `이 유물은 ${ENV[a.env]}에 보관해야 해요 (${ENV_WHY[a.env]})`;
+  if (freeSlots(num) <= 0) return '이 보관실은 선반이 가득 찼어요';
+  return null;
+}
+function startPick(a, meta) {
   closeSheet();
-  picking = a;
+  picking = { a, meta };
   document.body.classList.add('picking');
-  $('pbText').textContent = `${a.icon} ${a.name}을(를) 넣을 수장고를 터치하세요`;
+  $('pbText').textContent = `${a.icon} '${meta.name}'${eulReul(meta.name)} 넣을 보관실을 고르세요`;
   const row = $('pbRooms');
   row.replaceChildren();
-  const list = storageSpaces();
-  for (const [eid, s] of list) {
-    const b = el('button', rooms[s.num].env === a.env ? 'rec' : '', `${roomLabel(s)}${rooms[s.num].env === a.env ? ' · 추천' : ''}`);
-    b.type = 'button';
-    b.addEventListener('click', () => openConfirm(eid));
+  const list = rankRooms(a);
+  const rec = list.find((x) => x.ok && x.free > 0);
+  for (const x of list) {
+    const usable = x.ok && x.free > 0;
+    const b = btn(x === rec ? 'rec' : usable ? '' : 'no', `${x === rec ? '★ 추천 · ' : ''}${roomLabel(x.s)} · ${x.free > 0 ? `빈 칸 ${x.free}` : '만실'}`, () => tryRoom(x.eid));
     row.appendChild(b);
   }
   $('pickBar').hidden = false;
-  // jump to the floor of the first recommended vault
-  const first = list.find(([, s]) => rooms[s.num].env === a.env) || list[0];
-  if (first) showFloor(String(first[1].storeyId));
   paintSpaces();
+  if (rec) openConfirm(rec.eid);
+  else { const f = list[0]; if (f) showFloor(String(f.s.storeyId)); toast('지금 이 유물을 넣을 수 있는 보관실이 없어요'); }
+}
+function tryRoom(eid) {
+  const s = spaces.get(eid);
+  const why = whyNot(picking.a, s.num);
+  if (why) { toast(`⛔ ${why}`); return; }
+  openConfirm(eid);
 }
 function endPick() {
   picking = null;
@@ -939,83 +1049,176 @@ function endPick() {
   $('pickBar').hidden = true;
   paintSpaces();
 }
-$('pbCancel').addEventListener('click', () => { closeCard(); endPick(); });
+$('pbCancel').addEventListener('click', () => { const p = picking; closeCard(); endPick(); if (p) openNaming(p.a, p.meta.typed); });
 
+// ---- step 4: confirm and store (the server decides the slot) ----
 function openConfirm(eid) {
-  const a = picking;
-  if (!a) return;
+  if (!picking) return;
+  const { a, meta } = picking;
   const s = spaces.get(eid);
-  if (!isSpaceVisible(eid)) showFloor(String(s.storeyId));
+  if (!isSpaceVisible(eid) || currentFloor !== String(s.storeyId)) showFloor(String(s.storeyId));
   selected = eid;
   cardMode = 'confirm';
   paintSpaces();
   const d = rooms[s.num];
   $('cTag').textContent = '수장 확인';
-  $('cName').textContent = `${roomLabel(s)}`;
+  $('cName').textContent = roomLabel(s);
   $('cFloor').textContent = `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${ENV[d.env] || ''} · 지금 ${roomCount(s.num).toLocaleString('ko-KR')}점 보관 중`;
   const body = $('cBody');
-  body.replaceChildren();
+  body.replaceChildren(stepsBar(4));
   const mini = el('div', 'mini-art');
-  mini.append(el('span', 'ic', a.icon), el('span', null, `${a.name} (${a.weightKg} kg)`));
-  body.appendChild(mini);
-  body.appendChild(d.env === a.env
-    ? el('div', 'env', `✅ 권장 환경(${ENV[a.env]})과 맞는 수장고예요`)
-    : el('div', 'env warn', `⚠️ 이 유물은 ${ENV[a.env]} 보관을 권장해요. 그래도 넣을 수는 있어요`));
-
-  const L = roomLoad(s.num, s.area);
-  let blocked = false;
-  if (slotsByRoom.has(s.num)) {
-    const free = freeSlots(s.num);
-    blocked = free <= 0;
-    body.appendChild(el('div', free > 0 ? 'env' : 'env bad', free > 0 ? `🗄 선반 빈 칸 ${free.toLocaleString('ko-KR')}개 · 수장하면 선반 맨 윗단부터 채워져요` : '선반에 빈 칸이 없어요. 다른 보관실을 골라주세요'));
-  }
-  if (L) {
-    const after = L.usedT + a.weightKg / 1000;
-    const pct = (x) => (L.capT > 0 ? (x / L.capT) * 100 : Infinity);
-    blocked = blocked || after > L.capT;
-    const st = blocked ? 'over' : pct(after) >= 80 ? 'warn' : 'ok';
-    const box = el('div', 'gauge-box');
-    const top = el('div', 'g-top');
-    top.append(el('div', 'g-pct ' + st, L.capT > 0 ? `${pct(after).toFixed(pct(after) < 10 ? 2 : 1)}%` : '적재 불가'),
-      el('div', 'g-cap', `바닥 허용하중 ${fmt1(L.capT)} t 중 수장 후 ${fmt1(after)} t`));
-    const bar = el('div', 'g-bar');
-    const fill = el('i', st); fill.style.width = `${Math.min(pct(after), 100)}%`;
-    bar.appendChild(fill);
-    const rows = el('div', 'g-rows');
-    const row = (k, v, cls) => { const r = el('div', 'g-row ' + (cls || '')); r.append(el('span', null, k), el('b', null, v)); rows.appendChild(r); };
-    row('슬래브 철근비', `ρ ${L.rho}%${L.temp ? ' (임시)' : ''} · 구역 ${L.zone}`);
-    row('청중이 넣은 유물', `${fmt1(L.liveKg)} kg`);
-    if (!blocked) row('이 유물을 더 넣을 수 있는 수', `약 ${Math.floor(((L.capT - after) * 1000) / a.weightKg).toLocaleString('ko-KR')}점`, 'good');
-    else row('허용하중 초과', `${fmt1(after - L.capT)} t → 수장할 수 없어요`, 'bad');
-    box.append(top, bar, rows);
-    body.appendChild(box);
-  }
-  const back = el('button', 'btn', '다른 수장고'); back.type = 'button';
-  back.addEventListener('click', () => { closeCard(); paintSpaces(); });
-  const ok = el('button', 'btn primary', blocked ? '하중 초과' : '여기에 수장하기'); ok.type = 'button';
-  ok.disabled = blocked;
-  ok.addEventListener('click', async () => {
-    ok.disabled = true; ok.textContent = '수장 중…';
-    try {
-      await store.add(s.num, a);
-    } catch (e) {
-      console.error(e);
-      ok.disabled = false; ok.textContent = '여기에 수장하기';
-      return toast('저장하지 못했어요. 잠시 후 다시 눌러주세요');
-    }
-    mine[a.code] = s.num;
-    try { localStorage.setItem('eracMine', JSON.stringify(mine)); } catch {}
-    endPick();
-    selectSpace(eid);
-    toast(`🚚 ${a.name} 반입 중… 화물 승강기로 ${roomLabel(s)}까지 옮겨요`);
-    startTrip(s.num, a.code, () => { flashes.set(eid, performance.now()); toast(`✅ ${a.name} → ${roomLabel(s)} 수장 완료!`); });
-  });
+  mini.append(el('span', 'ic', a.icon), el('span', null, `'${meta.name}' · ${meta.researcher} 연구원`));
+  body.append(mini, el('div', 'env', `✅ ${ENV[a.env]}에 맞는 보관실 · 선반 빈 칸 ${freeSlots(s.num).toLocaleString('ko-KR')}개`));
+  const err = el('div', 'env bad'); err.hidden = true;
+  const back = btn('btn', '다른 보관실', () => { closeCard(); paintSpaces(); });
+  const ok = btn('btn primary', '여기에 수장하기', () => deposit(eid, ok, err));
   const btns = el('div', 'btn-row'); btns.append(back, ok);
-  body.appendChild(btns);
-  $('cNote').textContent = L ? '※ 허용하중: Robot 구조해석 결과 · 면적: IFC 실 형상 · 유물·선반 무게는 가정값' : '※ 이 수장고는 하중 해석 구역이 아직 연결되지 않았어요';
+  body.append(err, btns);
+  $('cNote').textContent = '※ 수장하면 화물용 승강기를 타고 선반 칸까지 가는 길이 재생돼요';
   $('card').hidden = false;
   document.body.classList.add('card-open');
   shiftView();
+}
+const ERR_TEXT = {
+  limit: `이 휴대폰으로 수장할 수 있는 ${LIMITS.perDevice}번을 모두 썼어요`,
+  tooFast: '방금 수장했어요. 10초 뒤에 다시 눌러 주세요',
+  full: '방금 선반이 가득 찼어요. 다른 보관실을 골라 주세요',
+  offline: '연결이 끊겼어요. 인터넷을 확인하고 다시 눌러 주세요',
+};
+async function deposit(eid, ok, err) {
+  const { a, meta } = picking;
+  const s = spaces.get(eid);
+  ok.disabled = true; ok.textContent = '수장 중…'; err.hidden = true;
+  const slow = setTimeout(() => { ok.textContent = '연결이 느려요… 기다려 주세요'; }, 3000);
+  holdSince = Date.now();
+  let dep;
+  try {
+    dep = await store.add({ room: s.num, artifact: a, name: meta.name, researcher: meta.researcher, slots: slotsByRoom.get(s.num)?.length || 0 });
+  } catch (e) {
+    console.warn(e);
+    holdSince = 0; drawDeposits();
+    clearTimeout(slow);
+    ok.disabled = false; ok.textContent = '여기에 수장하기';
+    err.textContent = ERR_TEXT[e.code] || '저장하지 못했어요. 잠시 후 다시 눌러 주세요';
+    err.hidden = false;
+    if (e.code === 'full') { const p = picking; startPick(p.a, p.meta); }
+    if (e.code === 'limit') { closeCard(); endPick(); openArtifact(a); }
+    return;
+  }
+  clearTimeout(slow);
+  arriving.add(dep.id);
+  holdSince = 0;
+  startSim(dep, eid);
+}
+
+// ---- step 5: the route plays full screen, the camera rides along ----
+const STEP_TEXT = ['🚚 반입 지점에서 화물용 승강기로', '🛗 화물용 승강기로 올라가는 중', '➡️ 보관실로 이동 중', '🗄 선반 칸으로', '📦 선반에 놓는 중'];
+let simTrip = null;
+function startSim(dep, eid) {
+  closeCard(); endPick(); closeSheet();
+  const sp = spaces.get(eid);
+  document.body.classList.add('sim');
+  $('sim').hidden = false;
+  $('simTitle').textContent = `'${dep.name}' → ${roomLabel(sp)}`;
+  showFloor(String(sp.storeyId));
+  controls.enabled = false;
+  simTrip = startTrip(dep, () => finishSim(dep, eid), { follow: true, onStep: (j) => { $('simStep').textContent = STEP_TEXT[Math.min(j, STEP_TEXT.length - 1)]; } });
+  if (!simTrip) finishSim(dep, eid);
+}
+$('simSkip').addEventListener('click', () => { if (simTrip) simTrip.t0 = performance.now() - simTrip.dur; });
+function finishSim(dep, eid) {
+  simTrip = null;
+  document.body.classList.remove('sim');
+  $('sim').hidden = true;
+  controls.enabled = true;
+  flashes.set(eid, performance.now());
+  navigator.vibrate?.([40, 60, 40]);
+  showReveal(dep, eid);
+}
+
+// ---- step 6: ta-da — the room's storage info, with my artifact in it ----
+function countUp(node, to, ms = 900) {
+  const t0 = performance.now();
+  const step = (t) => { const k = Math.min(1, (t - t0) / ms); node.textContent = Math.round(to * (1 - (1 - k) ** 3)).toLocaleString('ko-KR'); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function capBar(num) {
+  const c = capacity(num);
+  const box = el('div', 'cap-box');
+  const top = el('div', 'cap-top');
+  top.append(el('span', null, '선반 사용'), el('b', null, `${c.pct.toFixed(1)}% · ${c.used.toLocaleString('ko-KR')}/${c.cap.toLocaleString('ko-KR')}칸`));
+  const bar = el('div', 'cap-bar'); const fill = el('i'); fill.style.width = `${c.pct}%`; bar.appendChild(fill);
+  box.append(top, bar);
+  return box;
+}
+function recentList(num, n = 4) {
+  const list = visibleDeposits(num).slice(-n).reverse();
+  const box = el('div', 'recent');
+  if (!list.length) return box;
+  box.appendChild(el('div', 'r-cap', '최근 청중이 수장한 유물'));
+  for (const d of list) {
+    const a = artifactByCode(d.code);
+    const r = el('div', 'r-row' + (d.dev === myId() ? ' mine' : ''));
+    r.append(el('span', 'ic', a?.icon || '📦'), el('span', 'nm', shownName(d)), el('span', 'who', shownWho(d)));
+    box.appendChild(r);
+  }
+  return box;
+}
+// extra block in the room card: shelf capacity + the newest named artifacts
+function roomExtras(num) {
+  const box = el('div');
+  if (slotsByRoom.has(num)) box.appendChild(capBar(num));
+  box.appendChild(recentList(num));
+  return box;
+}
+function showReveal(dep, eid) {
+  const s = spaces.get(eid);
+  const st = storeys.find((x) => x.id === s.storeyId);
+  const a = artifactByCode(dep.code);
+  const sl = slotsByRoom.get(dep.room)?.[dep.slot];
+  const card = el('div', 'rv-card');
+  const total = el('b', 'big', '0'), aud = el('b', 'big', '0');
+  const stats = el('div', 'rv-stats');
+  const s1 = el('div'); s1.append(total, el('span', null, '이 보관실 유물'));
+  const s2 = el('div'); s2.append(aud, el('span', null, '오늘 청중이 수장'));
+  stats.append(s1, s2);
+  const mineBox = el('div', 'rv-mine');
+  mineBox.append(el('span', 'ic', a?.icon || '📦'));
+  const mi = el('div');
+  mi.append(el('b', null, `'${dep.name}'`), el('span', null, `${dep.researcher} 연구원 · ${sl ? `선반 ${sl.tier}단` : '선반'}에 놓였어요`));
+  mineBox.appendChild(mi);
+  const chips = el('div', 'chips');
+  for (const [n, c] of rooms[s.num]?.items || []) { const sp = el('span', null, `${n} ${c.toLocaleString('ko-KR')}`); if (catColor[n]) sp.style.borderColor = catColor[n]; chips.appendChild(sp); }
+  for (const [code, c] of Object.entries(live.rooms[s.num]?.items || {})) { const x = artifactByCode(code); if (x && c) chips.appendChild(el('span', 'new', `${x.icon} ${x.name} ${c}`)); }
+  const more = left();
+  const btns = el('div', 'btn-row');
+  btns.append(btn('btn', '건물 둘러보기', () => { closeReveal(); selectSpace(eid); }));
+  if (more > 0) btns.append(btn('btn primary', `다른 유물 수장 · ${more}회`, () => { closeReveal(); openPicker(); }));
+  card.append(el('div', 'rv-kick', '✨ 수장 완료'), el('h2', null, roomLabel(s)), el('div', 'sub', `${st?.name || ''} · ${ENV[rooms[s.num]?.env] || ''} · 실 번호 ${s.num}`),
+    mineBox, stats, capBar(s.num), chips, recentList(s.num, 3), btns, sloganEl('slogan small'));
+  $('reveal').replaceChildren(card);
+  $('reveal').hidden = false;
+  document.body.classList.add('reveal-open');
+  countUp(total, roomCount(s.num));
+  countUp(aud, live.rooms[s.num]?.count || 0);
+}
+function closeReveal() {
+  $('reveal').hidden = true;
+  document.body.classList.remove('reveal-open');
+}
+function showMine() {
+  closeSheet();
+  const list = store.mine();
+  if (!list.length) return toast('아직 수장한 유물이 없어요');
+  const d = list[list.length - 1];
+  const eid = eidByNum(d.room);
+  if (eid) { showFloor(String(spaces.get(eid).storeyId)); selectSpace(eid); }
+  toast(list.map((x) => `'${x.name}' → ${roomLabel(spaceByNum(x.room) || { name: x.room })}`).join(' · '));
+}
+function showDepositInfo(d) {
+  const a = artifactByCode(d.code);
+  const t = new Date(d.at);
+  toast(`${a?.icon || '📦'} ${shownName(d)}${d.hidden ? '' : ` · ${shownWho(d)}`} · ${a?.name || d.code} · ${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')} 수장${d.dev === myId() ? ' · 내 유물' : ''}`);
 }
 
 let toastTimer = 0;
@@ -1024,7 +1227,7 @@ function toast(text) {
   t.textContent = text; t.hidden = false;
   t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
 }
 
 // green pulse on a room that just received an artifact
@@ -1043,17 +1246,16 @@ function runFlashes() {
 }
 
 // ---------- live counts ----------
+let prevLoaded = false;
+const seen = new Set();
 function onLive(state) {
   const prev = live;
-  live = { total: state.total || 0, rooms: state.rooms || {} };
-  for (const [eid, s] of spaces) {
-    if ((live.rooms[s.num]?.count || 0) > (prev.rooms[s.num]?.count || 0) && prevLoaded) flashes.set(eid, performance.now());
-  }
-  if (prevLoaded && SCREEN) {
-    for (const [num, r] of Object.entries(live.rooms)) for (const [code, n] of Object.entries(r.items || {})) {
-      const before = prev.rooms[num]?.items?.[code] || 0;
-      for (let k = before; k < n && trips.length < 6; k++) startTrip(num, code, null, k);
-    }
+  live = { total: state.total || 0, rooms: state.rooms || {}, deposits: state.deposits || [] };
+  const fresh = live.deposits.filter((d) => !seen.has(d.id));
+  for (const d of live.deposits) seen.add(d.id);
+  if (prevLoaded) {
+    for (const [eid, s] of spaces) if ((live.rooms[s.num]?.count || 0) > (prev.rooms[s.num]?.count || 0)) flashes.set(eid, performance.now());
+    if (SCREEN && DEMO) for (const d of fresh) if (trips.length < 6) startTrip(d, null);
   }
   prevLoaded = true;
   const tag = liveTag();
@@ -1061,9 +1263,9 @@ function onLive(state) {
   paintSpaces();
   drawDeposits();
   if (selected && cardMode === 'room' && !$('card').hidden) selectSpace(selected);
-  if (SCREEN) drawBoard(prev);
+  if (SCREEN) drawBoard(prev, prevLoaded ? fresh : []);
+  if (ADMIN) drawAdmin();
 }
-let prevLoaded = false;
 function liveTag() {
   const tag = $('live');
   tag.hidden = false;
@@ -1071,36 +1273,106 @@ function liveTag() {
   return tag;
 }
 
-// ---------- presenter screen (?screen) ----------
+// ---------- presenter screen (?screen, ?screen&demo) ----------
+// The point on the projector: per-room counts and the orange shelf-capacity gauges move live.
+// The 3D model behind turns slowly; the route animation plays only in demo mode.
 function startScreen() {
   document.body.classList.add('screen');
   $('actions').hidden = true;
   $('board').hidden = false;
   heatOn = true;
-  $('legend').hidden = false;
   controls.autoRotate = true;
-  controls.autoRotateSpeed = 0.6;
+  controls.autoRotateSpeed = 0.5;
   showFloor('all');
   paintSpaces();
-  $('subtitle').textContent = '청중 참여 · 실시간 유물 수장 현황';
-  drawBoard(live);
+  $('subtitle').textContent = DEMO ? '시연 모드 · 수장 동선 재생' : '청중 참여 · 실시간 유물 수장 현황';
+  drawBoard(live, []);
 }
-function drawBoard(prev) {
+const bumped = new Map(); // room -> time its number last went up
+function drawBoard(prev, fresh) {
   const b = $('board');
-  b.replaceChildren(el('div', 'cap', '지금까지 청중이 수장한 유물'), el('div', 'big', `${live.total.toLocaleString('ko-KR')}점`),
-    el('div', 'cap', store?.mode === 'local' ? '공유 저장소 미연결 · 이 기기 기록만 표시' : '휴대폰에서 수장하면 바로 반영돼요'));
+  const now = performance.now();
+  const head = el('div', 'b-head');
+  head.append(sloganEl('slogan big'), el('div', 'b-total'));
+  head.lastChild.append(el('b', null, live.total.toLocaleString('ko-KR')), el('span', null, '청중이 수장한 유물'));
+  const rows = el('div', 'b-rows');
   for (const [, s] of storageSpaces()) {
     const n = live.rooms[s.num]?.count || 0;
-    const L = roomLoad(s.num, s.area);
-    const r = el('div', 'row' + (n > (prev.rooms[s.num]?.count || 0) ? ' flash' : ''));
-    const left = el('span', null, `${roomLabel(s)}`);
-    if (L) left.appendChild(el('small', null, ` · 하중 ${((L.usedT / L.capT) * 100).toFixed(1)}%`));
-    r.append(left, el('b', null, `+${n}`));
-    b.appendChild(r);
+    if (n > (prev.rooms[s.num]?.count || 0)) bumped.set(s.num, now);
+    const hot = now - (bumped.get(s.num) || -1e9) < 2500;
+    const c = capacity(s.num);
+    const r = el('div', 'b-row' + (hot ? ' hot' : ''));
+    const nm = el('div', 'b-name');
+    nm.append(el('b', null, roomLabel(s)), el('span', null, `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${ENV[rooms[s.num].env] || ''}`));
+    const cnt = el('div', 'b-count', `+${n}`);
+    const g = el('div', 'b-gauge'); const fill = el('i'); fill.style.width = `${c.pct}%`; g.appendChild(fill);
+    const pct = el('div', 'b-pct', `${c.pct.toFixed(1)}%`);
+    r.append(nm, g, pct, cnt);
+    rows.appendChild(r);
   }
+  const recent = el('div', 'b-recent');
+  recent.appendChild(el('div', 'r-cap', '방금 수장된 유물'));
+  for (const d of visibleDeposits().slice(-6).reverse()) {
+    const a = artifactByCode(d.code);
+    const line = el('div', 'r-line' + (fresh.some((f) => f.id === d.id) ? ' new' : ''));
+    line.textContent = `${a?.icon || '📦'} ${d.hidden ? '(가려진 이름)을' : `${d.researcher} 연구원이 '${d.name}'${eulReul(d.name)}`} ${roomLabel(spaceByNum(d.room) || { name: d.room })}에 수장`;
+    recent.appendChild(line);
+  }
+  const foot = el('div', 'b-foot', store?.mode === 'local' ? '공유 저장소 미연결 · 이 기기 기록만 표시' : '휴대폰에서 수장하면 바로 반영돼요 · 주황 막대 = 선반 사용률');
+  b.replaceChildren(head, rows, recent, foot);
+  clearTimeout(drawBoard.t);
+  if ([...bumped.values()].some((t) => now - t < 2500)) drawBoard.t = setTimeout(() => drawBoard(live, []), 2600); // let the highlight fade
 }
 
-window.__viewer = { camera, controls, artGeo, spaces, THREE, storeys, depositGroup, slotsByRoom, get live() { return live; } };
+// ---------- admin (?admin): hide names, delete deposits, reset before the talk ----------
+function startAdmin() {
+  document.body.classList.add('admin');
+  $('actions').hidden = true;
+  $('admin').hidden = false;
+  drawAdmin();
+}
+let adminArmed = 0;
+function drawAdmin() {
+  const box = $('admin');
+  if (box.hidden) return;
+  const head = el('div', 'ad-head');
+  head.append(el('h2', null, '관리자'), el('span', null, store.mode === 'local' ? '연습 모드(이 기기)' : 'Firebase 공유'));
+  const nodes = [head];
+  if (store.mode === 'shared') {
+    const email = el('input'); email.type = 'email'; email.placeholder = '관리자 이메일';
+    const pw = el('input'); pw.type = 'password'; pw.placeholder = '비밀번호';
+    const login = btn('btn', '관리자 로그인', async () => { try { await store.adminLogin(email.value, pw.value); toast('로그인했어요'); } catch (e) { toast('로그인 실패: ' + e.code); } });
+    const f = el('div', 'ad-login'); f.append(email, pw, login);
+    nodes.push(f);
+  }
+  const reset = btn('btn danger', adminArmed > Date.now() ? '정말 전부 지울까요? 한 번 더 누르면 초기화' : `전체 초기화 (수장 ${live.total}건)`, async () => {
+    if (adminArmed < Date.now()) { adminArmed = Date.now() + 5000; drawAdmin(); return; }
+    adminArmed = 0;
+    try { await store.reset(); await store.seedArtifacts(artifacts); toast('초기화했어요'); } catch (e) { toast('초기화 실패: ' + (e.code || e.message)); }
+    drawAdmin();
+  });
+  const dl = btn('btn', '수장 기록 내려받기 (JSON)', () => {
+    const blob = new Blob([JSON.stringify(live, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `erac-deposits-${new Date().toISOString().slice(0, 16)}.json`; a.click();
+  });
+  nodes.push(el('div', 'btn-row'));
+  nodes.at(-1).append(reset, dl);
+  const table = el('div', 'ad-list');
+  for (const d of live.deposits.slice().reverse()) {
+    const a = artifactByCode(d.code);
+    const row = el('div', 'ad-row' + (d.hidden ? ' hid' : ''));
+    const t = new Date(d.at);
+    row.append(el('span', null, `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`), el('b', null, `'${d.name}'`), el('span', null, d.researcher), el('span', null, `${a?.name || d.code} → ${d.room}`),
+      btn('mini', d.hidden ? '보이기' : '가리기', () => store.hide(d.id, !d.hidden).catch((e) => toast('실패: ' + (e.code || e.message)))),
+      btn('mini bad', '삭제', () => store.remove(d.id).catch((e) => toast('실패: ' + (e.code || e.message)))));
+    table.appendChild(row);
+  }
+  if (!live.deposits.length) table.appendChild(el('div', 'sub', '아직 수장 기록이 없어요'));
+  nodes.push(table);
+  box.replaceChildren(...nodes);
+}
+
+window.__viewer = { camera, controls, artGeo, spaces, THREE, storeys, depositGroup, slotsByRoom, get live() { return live; }, get store() { return store; } };
 load().catch((err) => {
   console.error(err);
   setMsg(`모델을 불러오지 못했어요: ${err.message}`);

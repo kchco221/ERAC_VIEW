@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>출토유물분석연구센터 3D 건물 지도</title>
 <meta name="description" content="BIM(IFC) 모델 기반 실별 유물 보관 현황 웹 뷰어">
-<link rel="stylesheet" href="style.css?v=12071600">
+<link rel="stylesheet" href="style.css?v=12071800">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
 </script>
@@ -14,6 +14,7 @@
 <div id="viewer"></div>
 
 <header class="top">
+  <div class="slogan top-slogan"><b>Artifact Meets Architecture</b><span>유물 정보와 건축 정보가 만나는 BIM 통합관리</span></div>
   <h1>출토유물분석연구센터</h1>
   <p id="subtitle">BIM 기반 3D 건물 지도</p>
   <p id="live" class="live" hidden></p>
@@ -22,7 +23,7 @@
 <nav id="floors" class="floors" aria-label="층 선택"></nav>
 
 <div id="actions" class="actions">
-  <button id="scanBtn" class="scan-btn" type="button">📷 <span>유물 카드 스캔</span></button>
+  <button id="scanBtn" class="scan-btn" type="button">🏺 <span>유물 수장하기</span></button>
   <button id="heatBtn" class="heat-btn" type="button" aria-pressed="false">
     <span class="heat-ico" aria-hidden="true"></span><span id="heatLabel">보관 현황</span>
   </button>
@@ -39,6 +40,12 @@
 </section>
 
 <div id="toast" class="toast" hidden></div>
+<div id="sim" class="sim" hidden>
+  <div class="sim-top"><b id="simTitle"></b><span id="simStep">🚚 반입 지점에서 화물용 승강기로</span></div>
+  <button id="simSkip" class="sim-skip" type="button">건너뛰기 ⏭</button>
+</div>
+<div id="reveal" class="reveal" hidden aria-live="polite"></div>
+<section id="admin" class="admin-panel" hidden></section>
 <div id="board" class="board" hidden></div>
 
 <div id="structLegend" class="legend struct-legend">
@@ -66,16 +73,17 @@
   <p>👆 드래그해서 건물을 돌려보세요</p>
   <p>✌️ 두 손가락으로 확대 · 이동</p>
   <p>🏢 층을 고르고 실을 터치하면 유물 정보가 떠요</p>
-  <p>📷 받은 유물 카드를 스캔해 원하는 수장고에 넣어보세요</p>
+  <p>🏺 받은 유물 카드에 이름을 붙여 원하는 보관실에 수장해 보세요</p>
   <button type="button" id="guideOk">시작하기</button>
 </div>
 
 <div id="loading" class="loading">
+  <div class="slogan big"><b>Artifact Meets Architecture</b><span>유물 정보와 건축 정보가 만나는 BIM 통합관리</span></div>
   <div class="spinner"></div>
   <p id="loadMsg">BIM 모델 불러오는 중…</p>
 </div>
 
 <script src="vendor/jsQR.js" defer></script>
-<script type="module" src="app.js?v=12071600"></script>
+<script type="module" src="app.js?v=12071800"></script>
 </body>
 </html>

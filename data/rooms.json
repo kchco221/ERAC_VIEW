@@ -1,5 +1,5 @@
 {
- "_설명": "키 = IfcSpace Name(실 번호, 01_ERAC_BA.ifc). storage = 청중이 유물을 수장할 수 있는 보관실. env = 보관 분류(bone 뼈보관실, inorganic 무기물 보관실). zone = 하중 분석 구역 라벨(data/structure.json) — 매칭 확인 전이라 비워 둠. count·capacity·items = 기존 보관 유물(없으면 생략).",
+ "_설명": "키 = IfcSpace Name(실 번호, 01_ERAC_BA.ifc). storage = 청중이 유물을 수장할 수 있는 보관실. env = 보관 분류(bone 뼈보관실, inorganic 무기물 보관실, organic 유기물 보관실). name·floor·box = IFC에 실 형상이 없는 보관실: 선반 위치로 웹에서 만든 임시 범위(box = [[x최소,z최소],[x최대,z최대]] 모델 좌표, floor = 바닥 높이). zone = 하중 구역(사용 안 함, 2026-12-07 결정).",
  "2F-202-01": {
   "storage": true,
   "env": "bone"
@@ -16,9 +16,21 @@
   "storage": true,
   "env": "bone"
  },
- "3F-302-01": {
+ "2F-205-01": {
   "storage": true,
-  "env": "inorganic"
+  "env": "organic",
+  "name": "유기물시료보관실",
+  "floor": 11.5,
+  "box": [
+   [
+    3.97,
+    -12.11
+   ],
+   [
+    16.5,
+    -2.5
+   ]
+  ]
  },
  "3F-301-02": {
   "storage": true,
@@ -27,6 +39,54 @@
  "3F-301-03": {
   "storage": true,
   "env": "inorganic"
+ },
+ "3F-302-01": {
+  "storage": true,
+  "env": "inorganic",
+  "name": "무기물시료보관실-1",
+  "floor": 16.3,
+  "box": [
+   [
+    5.7,
+    12.7
+   ],
+   [
+    14.05,
+    25.35
+   ]
+  ]
+ },
+ "3F-302-02": {
+  "storage": true,
+  "env": "inorganic",
+  "name": "무기물시료보관실-2",
+  "floor": 16.3,
+  "box": [
+   [
+    14.05,
+    12.7
+   ],
+   [
+    21.75,
+    25.35
+   ]
+  ]
+ },
+ "3F-302-03": {
+  "storage": true,
+  "env": "inorganic",
+  "name": "무기물시료보관실-3",
+  "floor": 16.3,
+  "box": [
+   [
+    21.75,
+    12.7
+   ],
+   [
+    29.46,
+    25.35
+   ]
+  ]
  },
  "5F-502-01": {
   "storage": true,
