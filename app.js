@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js?v=12072400';
+import { createStore, LIMITS } from './store.js?v=12072405';
 
 const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -1246,7 +1246,7 @@ async function deposit(eid, ok, err) {
     holdSince = 0; drawDeposits();
     clearTimeout(slow);
     ok.disabled = false; ok.textContent = '여기에 수장하기';
-    err.textContent = ERR_TEXT[e.code] || '저장하지 못했어요. 잠시 후 다시 눌러 주세요';
+    err.textContent = ERR_TEXT[e.code] || `저장하지 못했어요. 잠시 후 다시 눌러 주세요 (${e.code || e.message || '알 수 없음'})`;
     err.hidden = false;
     if (e.code === 'full') { const p = picking; startPick(p.a, p.meta); }
     if (e.code === 'limit') { closeCard(); endPick(); openArtifact(a); }
