@@ -9,6 +9,7 @@ const STRUCT_URL = 'data/structure.json';
 const LOADING_URL = 'data/loading.json';
 const ARTIFACTS_URL = 'data/artifacts.json';
 const COLLECTION_URL = 'model/collection.json?v=1207b';
+const SITE_MODEL_URL = 'model/site.glb.gz?v=1207'; // 06_ERAC_BC_전체배치도.ifc: terrain, paths, neighbouring building masses
 const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact family meshes (tools/artifacts_to_web.mjs) // shelves (tier heights) and artifacts already placed in the Revit model
 const params = new URLSearchParams(location.search);
 const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
@@ -113,7 +114,7 @@ function parseGlb(buf) {
 }
 
 async function load() {
-  const [buf, data, , , , structBuf, coll, artBuf] = await Promise.all([
+  const [buf, data, , , , structBuf, coll, artBuf, siteBuf] = await Promise.all([
     fetchModel(),
     fetch(DATA_URL).then((r) => r.json()).catch(() => ({})),
     fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}),
@@ -122,6 +123,7 @@ async function load() {
     fetchModel(STRUCT_MODEL_URL, () => {}).catch((e) => { console.warn('structure model', e); return null; }),
     fetch(COLLECTION_URL).then((r) => r.json()).catch(() => null),
     fetchModel(ARTIFACT_MODEL_URL, () => {}).catch(() => null),
+    fetchModel(SITE_MODEL_URL, () => {}).catch((e) => { console.warn('site model', e); return null; }),
   ]);
   rooms = data;
   if (coll) useCollection(coll);
@@ -169,6 +171,7 @@ async function load() {
   storeys.sort((a, b) => a.id - b.id);
   addVirtualRooms();
   if (structBuf) addStructure(structBuf);
+  if (siteBuf) addSite(siteBuf);
   if (artBuf) readArtifactMeshes(artBuf);
   buildSlots();
   drawPlaced();
@@ -224,6 +227,35 @@ function addStructure(buf) {
       target.struct.add(obj);
     }
   }
+}
+
+// ---------- site plan (06_ERAC_BC_전체배치도.ifc, converted with --align so it shares the building's origin) ----------
+// shown around the whole building only; hidden when one floor is opened or the floors are pulled apart
+let siteRoot = null;
+const SITE_COLORS = { geographicelement: 0xdcdcd6, buildingelementproxy: 0xf2f2f0 };
+function addSite(buf) {
+  const { gltf, acc } = parseGlb(buf);
+  siteRoot = new THREE.Group();
+  const mats = gltf.materials.map((m) => {
+    const [r, g, b] = m.pbrMetallicRoughness.baseColorFactor;
+    const c = new THREE.Color(r, g, b);
+    if (CLEAN) c.lerp(new THREE.Color(0xf0f0ec), 0.7); // keep the Revit material hues, but quiet
+    return new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+  });
+  const massMat = new THREE.MeshLambertMaterial({ color: SITE_COLORS.buildingelementproxy, transparent: true, opacity: 0.85 });
+  for (const ni of gltf.scenes[0].nodes) for (const ci of gltf.nodes[ni].children || []) {
+    const node = gltf.nodes[ci];
+    const prim = gltf.meshes[node.mesh].primitives[0];
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(acc(prim.attributes.POSITION), 3));
+    bg.setAttribute('normal', new THREE.BufferAttribute(acc(prim.attributes.NORMAL), 3));
+    bg.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
+    const kind = node.extras?.kind;
+    const obj = new THREE.Mesh(bg, kind === 'buildingelementproxy' ? massMat : mats[prim.material]);
+    obj.userData = { type: 'site', kind };
+    siteRoot.add(obj);
+  }
+  scene.add(siteRoot);
 }
 
 // "2F-202-01" -> "202-01": the storey is already shown by the floor buttons
@@ -332,6 +364,7 @@ function showFloor(key) {
   currentFloor = key;
   if (changed && modelRoot) { modelRoot.updateMatrixWorld(true); frameFloor(key); }
   const idx = storeys.findIndex((s) => String(s.id) === key);
+  if (siteRoot) siteRoot.visible = key === 'all' && !exploded;
   storeys.forEach((s, i) => {
     s.group.visible = key === 'all' || i <= idx;
     // hide the slab/roof of the selected floor's ceiling: show only up to the chosen floor
@@ -888,6 +921,7 @@ const followOffset = new THREE.Vector3(6, 31, 16);
 // route sim: only the floor the cart is on (no ceiling, beams or labels), so other floors never get in the way
 function simFloor(t, st) {
   t.shown = st;
+  if (siteRoot) siteRoot.visible = false;
   storeys.forEach((s) => {
     s.group.visible = s === st;
     if (s !== st) return;

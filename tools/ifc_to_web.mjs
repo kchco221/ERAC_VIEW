@@ -1,6 +1,7 @@
 // IFC → phone-friendly 3D model for the web viewer.
 //   architecture: node tools/ifc_to_web.mjs 01_ERAC_BA.ifc model
 //   structure:    node tools/ifc_to_web.mjs 02_ERAC_BS.ifc model --name structure --align model/spaces.json
+//   site plan:    node tools/ifc_to_web.mjs 06_ERAC_BC_전체배치도.ifc model --name site --align model/spaces.json
 // Writes <outDir>/<name>.glb.gz (geometry merged per storey + colour, one node per IfcSpace)
 // and, for the architecture model, <outDir>/spaces.json (room number, name, storey, floor area, coordinate shift).
 // --align reuses the architecture model's coordinate shift and storey heights so both models line up.
