@@ -522,7 +522,7 @@ function selectSpace(eid) {
   if (!d.count) {
     const p = document.createElement('div');
     p.className = 'empty';
-    p.textContent = isStorage(s.num) ? '아직 이 보관실에 수장된 유물이 없어요. 유물 카드를 골라 넣어보세요!' : '유물 보관실이 아닌 실이에요.';
+    p.textContent = isStorage(s.num) ? '아직 이 보관실에 수장된 유물이 없어요. 유물을 골라 넣어보세요!' : '유물 보관실이 아닌 실이에요.';
     body.appendChild(p);
   } else {
     const grid = document.createElement('div');
@@ -650,6 +650,7 @@ $('cardClose').addEventListener('click', closeCard);
 $('guideOk').addEventListener('click', () => {
   $('guide').hidden = true;
   try { localStorage.setItem('guideSeen', '1'); } catch {}
+  if (!SCREEN && !ADMIN) openPicker(); // straight on to choosing an artifact
 });
 
 // ---------- shelves: where stored artifacts go ----------
@@ -1034,11 +1035,6 @@ function roomLoad(num, area) {
 
 // ---------- audience: card → name it → pick a room → store → route → reveal ----------
 const artifactByCode = (code) => (code ? artifacts.find((a) => a.code === String(code).toUpperCase()) : null);
-function parseCode(text) {
-  const t = String(text || '').trim();
-  const m = t.match(/[?&]a=([A-Za-z]\d{2})/) || t.match(/^ERAC:([A-Za-z]\d{2})$/i) || t.match(/^([A-Za-z]\d{2})$/);
-  return m ? artifactByCode(m[1]) : null;
-}
 const EMOJI = /^(?:[\p{Extended_Pictographic}\uFE0F\u200D]+\s*)+/u;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = CLEAN ? String(text).replace(EMOJI, '') : text; return e; };
 const btn = (cls, text, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
@@ -1078,60 +1074,17 @@ $('scanBtn').addEventListener('click', () => openPicker());
 
 function artifactList() {
   const grid = el('div', 'art-grid');
-  // the same card can be stored again and again (each time with its own name), by anyone
+  // no cards to hand out any more (12/8 채현): the audience picks one of the 8 artifacts here, as often as they like
   for (const a of artifacts) {
     const b = btn('', null, () => openArtifact(a));
-    b.append(el('span', 'ic', a.icon), el('span', null, a.name), el('span', 'code', a.code));
+    if (catColor[a.cat]) b.style.boxShadow = `inset 0 -3px 0 ${catColor[a.cat]}`;
+    b.append(el('span', 'ic', a.icon), el('span', 'nm', a.name), el('span', 'code', `${a.cat || a.material} · 약 ${a.weightKg} kg`));
     grid.appendChild(b);
   }
   return grid;
 }
 function openPicker() {
-  const cam = btn('btn', '📷 카메라로 카드 QR 읽기', openScan);
-  openSheet(stepsBar(1), el('h2', null, '수장할 유물 카드를 골라 주세요'), el('div', 'sub', '받은 카드의 QR을 휴대폰 카메라 앱으로 찍어도 바로 열려요'), artifactList(), cam, quota());
-}
-
-async function openScan() {
-  const video = el('video');
-  video.setAttribute('playsinline', ''); video.muted = true;
-  const cam = el('div', 'cam');
-  cam.append(video, el('div', 'frame'));
-  const msg = el('p', 'cam-msg', '카메라 켜는 중…');
-  const list = artifactList();
-  list.hidden = true;
-  const toggle = btn('btn', '카메라 대신 목록에서 고르기', () => { list.hidden = !list.hidden; if (!list.hidden) list.scrollIntoView({ behavior: 'smooth' }); });
-  openSheet(el('h2', null, '유물 카드의 QR을 비춰주세요'), el('div', 'sub', '카드 QR 코드를 네모 안에 맞추면 자동으로 읽어요'), cam, msg, toggle, list);
-  if (!navigator.mediaDevices?.getUserMedia || !window.jsQR) {
-    cam.hidden = toggle.hidden = true; msg.textContent = '이 브라우저에서는 카메라를 쓸 수 없어요. 목록에서 골라주세요'; list.hidden = false; return;
-  }
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-  } catch {
-    cam.hidden = toggle.hidden = true; msg.textContent = '카메라를 켜지 못했어요(권한 거부 등). 목록에서 골라주세요'; list.hidden = false; return;
-  }
-  if ($('sheet').hidden) return stopCam(); // closed while asking for permission
-  video.srcObject = stream;
-  await video.play().catch(() => {});
-  msg.textContent = 'QR을 찾는 중…';
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  let last = 0;
-  const tick = (t) => {
-    if (!stream) return;
-    scanTimer = requestAnimationFrame(tick);
-    if (t - last < 120 || video.readyState < 2) return;
-    last = t;
-    const w = Math.min(480, video.videoWidth), h = Math.round((video.videoHeight / video.videoWidth) * w);
-    if (!w || !h) return;
-    canvas.width = w; canvas.height = h;
-    ctx.drawImage(video, 0, 0, w, h);
-    const code = window.jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
-    if (!code) return;
-    const a = parseCode(code.data);
-    if (a) { navigator.vibrate?.(60); openArtifact(a); }
-    else msg.textContent = '이 QR은 유물 카드가 아니에요';
-  };
-  scanTimer = requestAnimationFrame(tick);
+  openSheet(stepsBar(1), el('h2', null, '수장할 유물을 골라 주세요'), el('div', 'sub', '8가지 유물 중 하나를 골라 이름을 붙이고, 원하는 보관실에 넣어 보세요'), artifactList(), quota());
 }
 
 const weightClass = (kg) => (kg < 1 ? '초소형' : kg < 5 ? '소형' : kg < 20 ? '중형' : kg < 50 ? '대형' : '중량');
@@ -1140,7 +1093,7 @@ function artHead(a) {
   if (a.photo) { const img = el('img'); img.src = a.photo; img.alt = a.name; ph.appendChild(img); } else ph.textContent = a.icon;
   if (catColor[a.cat]) ph.style.boxShadow = `inset 0 0 0 4px ${catColor[a.cat]}`;
   const info = el('div');
-  info.append(el('h2', null, a.name), el('div', 'meta', `${a.era} · ${a.cat || a.material} · 카드 ${a.code}`), el('div', 'meta', `${weightClass(a.weightKg)} 유물 · 포장 포함 약 ${a.weightKg} kg`));
+  info.append(el('h2', null, a.name), el('div', 'meta', `${a.era} · ${a.cat || a.material}`), el('div', 'meta', `${weightClass(a.weightKg)} 유물 · 포장 포함 약 ${a.weightKg} kg`));
   const head = el('div', 'art');
   head.append(ph, info);
   return head;
@@ -1152,7 +1105,7 @@ function openArtifact(a) {
     nodes.push(btn('btn', '내가 수장한 유물 보기', showMine));
   } else {
     nodes.push(btn('btn primary', '다음 · 유물에 이름 붙이기', () => openNaming(a)));
-    nodes.push(btn('btn', '다른 카드 고르기', openPicker));
+    nodes.push(btn('btn', '다른 유물 고르기', openPicker));
   }
   nodes.push(quota());
   openSheet(...nodes);

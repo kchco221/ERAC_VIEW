@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>출토유물분석연구센터 3D 건물 지도</title>
 <meta name="description" content="BIM(IFC) 모델 기반 실별 유물 보관 현황 웹 뷰어">
-<link rel="stylesheet" href="style.css?v=12080115">
+<link rel="stylesheet" href="style.css?v=12080920">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
 </script>
@@ -71,7 +71,7 @@ if (!new URLSearchParams(location.search).has('classic')) document.body.classLis
   <p>👆 드래그해서 건물을 돌려보세요</p>
   <p>✌️ 두 손가락으로 확대 · 이동</p>
   <p>🏢 층을 고르고 실을 터치하면 유물 정보가 떠요</p>
-  <p>🏺 받은 유물 카드에 이름을 붙여 원하는 보관실에 수장해 보세요</p>
+  <p>🏺 유물을 골라 이름을 붙이고 원하는 보관실에 수장해 보세요</p>
   <button type="button" id="guideOk">시작하기</button>
 </div>
 
@@ -81,7 +81,6 @@ if (!new URLSearchParams(location.search).has('classic')) document.body.classLis
   <p id="loadMsg">BIM 모델 불러오는 중…</p>
 </div>
 
-<script src="vendor/jsQR.js" defer></script>
-<script type="module" src="app.js?v=12080115"></script>
+<script type="module" src="app.js?v=12080920"></script>
 </body>
 </html>

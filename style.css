@@ -152,6 +152,7 @@ body.screen .top p{font-size:15px}
 .tabs button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 3px #0002}
 .chips span.new{border-color:#22a35a;background:#eafaf0;color:#0d5c2a}
 .art-grid .code{font-size:10px;color:var(--quiet)}
+.art-grid .nm{font-weight:600}
 .board small{font-size:12px;color:var(--quiet)}
 body.screen .live,body.screen .floors{display:none}
 
