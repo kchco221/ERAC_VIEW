@@ -185,6 +185,7 @@ async function load() {
   if (siteBuf) addSite(siteBuf);
   if (artBuf) readArtifactMeshes(artBuf);
   buildSlots();
+  prefillShelves();
   drawPlaced();
 
   if (SCREEN) explode(root);
@@ -770,6 +771,50 @@ function buildSlots() {
     // fill the top boards first: the 3D view looks down on the shelves, so those are the ones people can see
     slots.sort((a, b) => b.y - a.y || a.x - b.x || a.z - b.z);
     slotsByRoom.set(num, slots);
+  }
+}
+// starting stock (12/8 채현: the vaults should look fuller before the audience starts): every client fills the same
+// free slots with the room's own kind of artifacts — a fixed shuffle per room, so phones and the presenter screen agree
+// and the audience's slot numbers still mean the same slot. Filled up to loading.prefill.pct % of the room's
+// gauge, never more than loading.prefill.share of its free slots, so there is always room left to store.
+function prefillShelves() {
+  const P = { pct: 40, share: 0.45, ...(loading.prefill || {}) };
+  if (!P.pct) return;
+  const byEnv = {}, nameOf = {};
+  for (const p of collection.placed) nameOf[p.type] ||= p.name; // same wording as the Revit-placed ones ("금속 청동등")
+  for (const a of artifacts) (byEnv[a.env] ||= []).push(a);
+  for (const [num, slots] of slotsByRoom) {
+    const pool = byEnv[rooms[num]?.env];
+    if (!pool?.length || !slots.length) continue;
+    let seed = [...num].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const c = capacity(num);
+    let budget = (c.capKg * P.pct) / 100 - c.usedKg + c.addKg; // what the model already holds counts too
+    const order = slots.map((_, i) => [rnd(), i]).sort((x, y) => x[0] - y[0]).map(([, i]) => i);
+    const take = new Set(), added = [];
+    for (const i of order) {
+      if (take.size >= slots.length * P.share) break;
+      const a = pool[Math.floor(rnd() * pool.length)];
+      const w = loading.unitKg[a.cat] ?? loading.defaultKg;
+      if (w > budget) continue;
+      const sl = slots[i], shape = artGeo[a.model];
+      if (!shape) continue;
+      const [sx, sy, sz] = shape.size;
+      const k = Math.min(1, sl.w / sx, sl.h / sy, sl.d / sz, sl.w / sz, sl.d / sx);
+      const hx = (Math.max(sx, sz) * k) / 2;
+      const p = { room: num, name: nameOf[a.model] || a.name, type: a.model, cat: a.cat, preset: true, mn: [sl.x - hx, sl.y, sl.z - hx], mx: [sl.x + hx, sl.y + sy * k, sl.z + hx] };
+      collection.placed.push(p); added.push(p);
+      budget -= w;
+      take.add(i);
+    }
+    if (!take.size) continue;
+    slotsByRoom.set(num, slots.filter((_, i) => !take.has(i)));
+    // the room's starting stock and type list include them
+    const r = rooms[num], per = Object.fromEntries(r.items || []), t = (placedTypes[num] ||= {});
+    for (const p of added) { per[p.cat] = (per[p.cat] || 0) + 1; t[p.name] = (t[p.name] || 0) + 1; }
+    r.items = Object.entries(per).sort((x, y) => y[1] - x[1]);
+    r.count = r.items.reduce((s, [, n]) => s + n, 0);
+    placedByRoom[num] = r.count;
   }
 }
 const depositGroup = new THREE.Group();
