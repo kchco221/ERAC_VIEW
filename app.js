@@ -170,7 +170,6 @@ async function load() {
         edge.visible = false;
         obj.add(edge);
         spaces.set(ci, { num: x.num, name: x.name, storeyId: st.id, mesh: obj, edge, area: x.area });
-        if (rooms[x.num]?.storage) obj.add(makeLabel(x.name, bg)); // tags only on the artifact rooms, so the floor stays readable
         st.group.add(obj);
       } else {
         const obj = new THREE.Mesh(bg, mats[prim.material]);
@@ -181,6 +180,7 @@ async function load() {
   }
   storeys.sort((a, b) => a.id - b.id);
   addVirtualRooms();
+  addRoomLabels();
   if (structBuf) addStructure(structBuf);
   if (siteBuf) addSite(siteBuf);
   if (artBuf) readArtifactMeshes(artBuf);
@@ -292,25 +292,41 @@ function floorArea(geo) {
 }
 
 // room-number tag floating just above each IfcSpace
-function makeLabel(text, geo) {
+// one tag per room name on each floor (a room split into pieces gets one, on its largest piece); corridors,
+// lifts and the wind lobby get none
+const NO_TAG = /복도|ELEV|방풍실|로비/i;
+function addRoomLabels() {
+  const best = new Map();
+  for (const s of spaces.values()) {
+    if (s.virtual || !s.name || NO_TAG.test(s.name)) continue;
+    const g = s.mesh.geometry; g.computeBoundingBox();
+    const sz = g.boundingBox.getSize(new THREE.Vector3()), area = sz.x * sz.z;
+    const k = `${s.storeyId}|${s.name}`;
+    if (!best.has(k) || best.get(k).area < area) best.set(k, { s, area });
+  }
+  for (const { s } of best.values()) s.mesh.add(makeLabel(s.name, s.mesh.geometry, !isStorage(s.num)));
+}
+// room name tags (12/8 채현: a little smaller, and on every room, not only the artifact rooms).
+// Artifact rooms get the dark tag; other rooms a smaller, lighter one so the vaults still stand out.
+function makeLabel(text, geo, minor = false) {
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
-  const font = '700 44px -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+  const font = `${minor ? 600 : 700} 44px -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
   ctx.font = font;
   c.width = Math.ceil(ctx.measureText(text).width) + 40; c.height = 72;
   ctx.font = font;
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillStyle = minor ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.94)';
   ctx.beginPath(); ctx.roundRect(0, 0, c.width, c.height, 36); ctx.fill();
-  ctx.fillStyle = '#1d2530'; ctx.textBaseline = 'middle'; ctx.fillText(text, 20, 38);
+  ctx.fillStyle = minor ? '#5b6472' : '#1d2530'; ctx.textBaseline = 'middle'; ctx.fillText(text, 20, 38);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
   geo.computeBoundingBox();
   const b = geo.boundingBox, ctr = b.getCenter(new THREE.Vector3());
-  const h = 0.034; // fraction of screen height, same size at any zoom
+  const h = minor ? 0.019 : 0.026; // fraction of screen height, same size at any zoom
   sp.scale.set(h * c.width / c.height, h, 1);
   sp.position.set(ctr.x, b.max.y + 0.3, ctr.z);
-  sp.renderOrder = 10;
+  sp.renderOrder = minor ? 9 : 10;
   sp.userData.label = true;
   return sp;
 }
