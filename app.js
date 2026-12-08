@@ -650,7 +650,6 @@ $('cardClose').addEventListener('click', closeCard);
 $('guideOk').addEventListener('click', () => {
   $('guide').hidden = true;
   try { localStorage.setItem('guideSeen', '1'); } catch {}
-  if (!SCREEN && !ADMIN) openPicker(); // straight on to choosing an artifact
 });
 
 // ---------- shelves: where stored artifacts go ----------
