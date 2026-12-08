@@ -61,9 +61,12 @@ async function firebaseStore(cfg, onChange) {
   const uid = cred.user.uid;
 
   let roomDocs = {}, deps = [], state = empty(), ready = 0;
-  const emit = () => { state = compose(roomDocs, deps); if (ready >= 2) onChange(state); };
+  // one deposit changes rooms and deposits together: their two snapshots arrive a moment apart, so redraw once for both
+  let emitTimer = 0;
+  const emitNow = () => { emitTimer = 0; state = compose(roomDocs, deps); if (ready >= 2) onChange(state); };
+  const emit = () => { if (ready < 2) return emitNow(); if (!emitTimer) emitTimer = setTimeout(emitNow, 60); };
   await new Promise((resolve, reject) => {
-    const done = () => { if (++ready === 2) { emit(); resolve(); } };
+    const done = () => { if (++ready === 2) { emitNow(); resolve(); } };
     let a = false, b = false;
     fs.onSnapshot(fs.collection(db, 'rooms'), (snap) => {
       roomDocs = {}; snap.forEach((d) => { roomDocs[d.id] = d.data(); });

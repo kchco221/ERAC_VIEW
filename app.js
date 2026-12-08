@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js?v=12080115';
+import { createStore, LIMITS } from './store.js?v=12082345';
 
 const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -34,7 +34,7 @@ const setMsg = (t) => { $('loadMsg').textContent = t; };
 // ---------- three.js scene ----------
 const host = $('viewer');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, new URLSearchParams(location.search).has('screen') ? 1.5 : 2)); // presenter PC: big screen, keep the frame rate up
 renderer.setSize(host.clientWidth, host.clientHeight);
 host.appendChild(renderer.domElement);
 
@@ -1560,7 +1560,18 @@ function liveTag() {
 // The 3D model behind turns slowly; the route animation plays only in demo mode.
 // presenter screen shows the building only up to 3F: the storage rooms are on 2F and 3F
 const screenTop = () => { const i = storeys.findIndex((s) => s.name === '3F'); return i < 0 ? storeys.length - 1 : i; };
+// compile the route / cart / flash shaders before the first deposit arrives: on Windows (ANGLE → Direct3D) compiling
+// a shader the first time it is drawn froze the presenter screen for a moment (12/8 채현: "렉")
+function warmShaders() {
+  const tmp = new THREE.Group();
+  const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+  for (const m of [routeMat, cartMat, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }), catMat('토기류'), mineMat('토기류')]) tmp.add(new THREE.Mesh(geo, m));
+  modelRoot.add(tmp);
+  try { renderer.compile(scene, camera); } catch {}
+  modelRoot.remove(tmp);
+}
 function startScreen() {
+  warmShaders();
   document.body.classList.add('screen');
   $('actions').hidden = true;
   $('board').hidden = false;
