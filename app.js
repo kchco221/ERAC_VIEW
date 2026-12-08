@@ -4,10 +4,10 @@ import { createStore, LIMITS } from './store.js?v=12080115';
 
 const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
-const DATA_URL = 'data/rooms.json';
-const STRUCT_URL = 'data/structure.json';
-const LOADING_URL = 'data/loading.json';
-const ARTIFACTS_URL = 'data/artifacts.json';
+const DATA_URL = 'data/rooms.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
+const STRUCT_URL = 'data/structure.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
+const LOADING_URL = 'data/loading.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
+const ARTIFACTS_URL = 'data/artifacts.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
 const COLLECTION_URL = 'model/collection.json?v=1207c';
 const SITE_MODEL_URL = 'model/site.glb.gz?v=1207'; // 06_ERAC_BC_전체배치도.ifc: terrain, paths, neighbouring building masses
 const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact family meshes (tools/artifacts_to_web.mjs) // shelves (tier heights) and artifacts already placed in the Revit model
@@ -85,6 +85,7 @@ let heatOn = false;
 let currentFloor = 'all';
 let artifacts = [];               // the cards handed to the audience (data/artifacts.json)
 let store = null;                 // shared deposit counter (Firebase) or local fallback
+let boardHover = null; // presenter board: room whose name the pointer is on
 let live = { total: 0, rooms: {}, deposits: [] }; // audience deposits: rooms[num] = {count, kg, items, next}, deposits = [{id, room, slot, code, name, researcher, dev, at, hidden}]
 let picking = null;               // artifact being placed, while the user chooses a vault
 let cardMode = 'room';            // what #card shows: 'room' info or 'confirm' deposit
@@ -464,6 +465,10 @@ function paintSpaces() {
         else { m.color.copy(liveHeat(Math.sqrt(r))); m.opacity = 0.62 + 0.3 * r; }
         m.depthTest = !has; // a room holding the audience's artifacts reads through walls and the floor above
         s.edge.visible = false; s.edge.material.depthTest = true;
+        if (eid === boardHover || eid === selected) { // named on the board: bright, through everything, outlined
+          m.color.set(0xff6a13); m.opacity = 0.92; m.depthTest = false;
+          s.edge.visible = true; s.edge.material.color.set(0xe02424); s.edge.material.depthTest = false;
+        }
         continue;
       }
       const r = ratio(s.num);
@@ -662,6 +667,7 @@ function closeCard() {
   document.body.classList.remove('card-open');
   shiftView();
   paintSpaces();
+  if (SCREEN) drawBoard(live, []);
 }
 $('cardClose').addEventListener('click', closeCard);
 $('guideOk').addEventListener('click', () => {
@@ -1572,12 +1578,16 @@ function drawBoard(prev, fresh) {
   head.append(sloganEl('slogan big'), el('div', 'b-total'));
   head.lastChild.append(el('b', null, live.total.toLocaleString('ko-KR')), el('span', null, '청중이 수장한 유물'));
   const rows = el('div', 'b-rows');
-  for (const [, s] of storageSpaces()) {
+  for (const [eid, s] of storageSpaces()) {
     const n = live.rooms[s.num]?.count || 0;
     if (n > (prev.rooms[s.num]?.count || 0)) bumped.set(s.num, now);
     const hot = now - (bumped.get(s.num) || -1e9) < 2500;
     const c = capacity(s.num);
-    const r = el('div', 'b-row' + (hot ? ' hot' : ''));
+    const r = el('div', 'b-row' + (hot ? ' hot' : '') + (eid === boardHover || eid === selected ? ' on' : ''));
+    // 12/8 채현: pointing at a room name lights the room up in 3D, clicking it opens the room card
+    r.addEventListener('mouseenter', () => { boardHover = eid; r.classList.add('on'); paintSpaces(); });
+    r.addEventListener('mouseleave', () => { if (boardHover === eid) boardHover = null; if (eid !== selected) r.classList.remove('on'); paintSpaces(); });
+    r.addEventListener('click', () => { if (selected === eid && !$('card').hidden) closeCard(); else selectSpace(eid); drawBoard(live, []); });
     const nm = el('div', 'b-name');
     nm.append(el('b', null, roomLabel(s)), el('span', null, `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${c.capKg ? `${kg(c.usedKg)} / ${kg(c.capKg)}` : '모델에 선반 없음'}`));
     const cnt = el('div', 'b-count', `+${n}`);
