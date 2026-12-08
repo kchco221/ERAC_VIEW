@@ -1234,6 +1234,7 @@ function startPick(a, meta) {
   for (const x of list) {
     const usable = x.ok && x.free > 0;
     const b = btn(x === rec ? 'rec' : usable ? '' : 'no', `${x === rec ? '★ 추천 · ' : ''}${roomLabel(x.s)} · ${x.free > 0 ? `빈 칸 ${x.free}` : '만실'}`, () => tryRoom(x.eid));
+    b.dataset.eid = x.eid;
     row.appendChild(b);
   }
   $('pickBar').hidden = false;
@@ -1260,6 +1261,12 @@ function openConfirm(eid) {
   if (!picking) return;
   const { a, meta } = picking;
   const s = spaces.get(eid);
+  // 12/8: the chosen room is the dark chip in the top bar (before, the recommended one stayed dark and a tap looked dead)
+  for (const b of $('pbRooms').children) {
+    const on = b.dataset.eid === String(eid);
+    b.classList.toggle('on', on);
+    if (on) b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }
   if (!isSpaceVisible(eid) || currentFloor !== String(s.storeyId)) showFloor(String(s.storeyId));
   selected = eid;
   cardMode = 'confirm';
