@@ -1234,9 +1234,12 @@ function openNaming(a, prev = {}) {
 function storageSpaces() {
   return [...spaces].filter(([, s]) => isStorage(s.num)).sort((a, b) => a[1].num.localeCompare(b[1].num));
 }
+// 12/9 채현: recommending the room with the most free slots sent everyone to 뼈보관실-1 (1,301 slots).
+// Now: the room the audience has stored least in so far; rooms tied on that are shuffled, so people
+// choosing at the same moment are spread over the rooms instead of all landing in one
 function rankRooms(a) {
-  return storageSpaces().map(([eid, s]) => ({ eid, s, ok: rooms[s.num].env === a.env, free: freeSlots(s.num) }))
-    .sort((x, y) => (y.ok - x.ok) || ((y.free > 0) - (x.free > 0)) || (y.free - x.free));
+  return storageSpaces().map(([eid, s]) => ({ eid, s, ok: rooms[s.num].env === a.env, free: freeSlots(s.num), n: liveCount(s.num), r: Math.random() }))
+    .sort((x, y) => (y.ok - x.ok) || ((y.free > 0) - (x.free > 0)) || (x.n - y.n) || (x.r - y.r));
 }
 function whyNot(a, num) {
   if (rooms[num].env !== a.env) return `이 유물은 ${ENV[a.env]}에 보관해야 해요 (${ENV_WHY[a.env]})`;
@@ -1611,6 +1614,11 @@ function startScreen() {
   };
   spinBtn.addEventListener('click', () => setSpin(!spin));
   document.body.appendChild(spinBtn);
+  // entry QR in the corner (12/9 채현: her own vase-shaped QR, green; it opens https://kchco221.github.io/ERAC_VIEW/)
+  const join = el('div', 'join-qr');
+  const qr = el('img'); qr.src = 'img/join-qr.png'; qr.alt = '참여 QR 코드';
+  join.append(qr, el('b', null, '휴대폰 카메라로 찍고'), el('span', null, '유물을 수장해 보세요'));
+  document.body.appendChild(join);
   controls.autoRotateSpeed = 0.5;
   setSpin(spin);
   showFloor('all');

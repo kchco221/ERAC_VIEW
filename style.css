@@ -358,3 +358,9 @@ body.screen .spin-btn{display:block;position:fixed;left:20px;top:96px;z-index:12
 body.screen .spin-btn::before{content:'';display:inline-block;width:8px;height:8px;border-radius:4px;background:#ff6a13;margin-right:7px;vertical-align:1px}
 body.screen .spin-btn.off{color:var(--quiet)}
 body.screen .spin-btn.off::before{background:#c4c7cc}
+/* presenter screen: entry QR, bottom left under the model (12/9) */
+.join-qr{display:none}
+body.screen .join-qr{display:flex;flex-direction:column;align-items:center;position:fixed;left:20px;bottom:20px;z-index:12;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px 12px}
+body.screen .join-qr img{height:min(30vh,300px);width:auto;display:block;margin-bottom:8px}
+body.screen .join-qr b{font-size:15px;color:var(--ink)}
+body.screen .join-qr span{font-size:13px;color:var(--quiet)}
