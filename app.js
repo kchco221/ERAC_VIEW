@@ -12,9 +12,11 @@ const COLLECTION_URL = 'model/collection.json?v=1207c';
 const SITE_MODEL_URL = 'model/site.glb.gz?v=1207'; // 06_ERAC_BC_전체배치도.ifc: terrain, paths, neighbouring building masses
 const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact family meshes (tools/artifacts_to_web.mjs) // shelves (tier heights) and artifacts already placed in the Revit model
 const params = new URLSearchParams(location.search);
-const SCREEN = params.has('screen'); // presenter view for the projector: live board, exploded floors
-const DEMO = params.has('demo');     // presenter screen also plays the artifact routes (when 채현 demonstrates)
-const ADMIN = params.has('admin');
+// 12/9 채현: short addresses ?sc (= ?screen&demo) and ?ad (= ?admin); the long ones still work
+const SC = params.has('sc');
+const SCREEN = SC || params.has('screen'); // presenter view for the projector: live board, exploded floors
+const DEMO = SC || params.has('demo');     // presenter screen also plays the artifact routes (when 채현 demonstrates)
+const ADMIN = params.has('ad') || params.has('admin');
 const CLEAN = !params.has('classic'); // clean look is the default since 12/7 (채현); ?classic shows the old colours
 if (CLEAN) document.body.classList.add('clean');   // reset / hide names / delete deposits
 const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '유기물 보관실' };
@@ -34,7 +36,7 @@ const setMsg = (t) => { $('loadMsg').textContent = t; };
 // ---------- three.js scene ----------
 const host = $('viewer');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, new URLSearchParams(location.search).has('screen') ? 1.5 : 2)); // presenter PC: big screen, keep the frame rate up
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, (new URLSearchParams(location.search).has('screen') || new URLSearchParams(location.search).has('sc')) ? 1.5 : 2)); // presenter PC: big screen, keep the frame rate up
 renderer.setSize(host.clientWidth, host.clientHeight);
 host.appendChild(renderer.domElement);
 
@@ -1313,7 +1315,7 @@ const ERR_TEXT = {
   full: '방금 선반이 가득 찼어요. 다른 보관실을 골라 주세요',
   offline: '연결이 끊겼어요. 인터넷을 확인하고 다시 눌러 주세요',
   unsure: '저장을 아직 확인하지 못했어요. 발표 화면에 내 유물 이름이 보이면 저장된 거예요. 안 보이면 다시 눌러 주세요',
-  notReady: '아직 수장을 받을 준비가 안 됐어요. 관리자 화면(?admin)에서 초기화를 먼저 해 주세요',
+  notReady: '아직 수장을 받을 준비가 안 됐어요. 관리자 화면(?ad)에서 초기화를 먼저 해 주세요',
   'permission-denied': '서버가 이 수장을 거절했어요. 관리자 초기화가 됐는지 확인해 주세요',
 };
 async function deposit(eid, ok, err) {
