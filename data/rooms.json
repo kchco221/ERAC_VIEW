@@ -496,7 +496,8 @@
   ]
  },
  "5F-502-01": {
-  "storage": true,
+  "storage": false,
+  "note": "12/9 채현: 선반 없음 → 보관실 목록에서 뺌",
   "env": "inorganic"
  },
  "_start": {
