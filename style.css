@@ -332,7 +332,16 @@ body.clean .toast{background:#fff;color:var(--ink);border:1px solid var(--line);
 
 /* room card: what is in this room (12/7) */
 .roster{margin-top:12px}
-.roster .r-list{max-height:200px;overflow-y:auto}
+.roster .r-list{max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+.r-table{width:100%;border-collapse:collapse;font-size:12px}
+.r-table th{position:sticky;top:0;background:#f4f4f5;color:var(--quiet);font-weight:600;text-align:left;padding:6px 8px;white-space:nowrap}
+.r-table td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top;white-space:nowrap}
+.r-table td.acell{white-space:normal;min-width:0}
+.r-table td.acell b{display:block;font-weight:700;word-break:keep-all}
+.r-table td.acell small{display:block;color:var(--quiet);font-size:11px}
+.r-table td.num{color:var(--quiet);font-variant-numeric:tabular-nums}
+.r-table tr.mine td{background:#fff3ea}
+.r-table tr.mine td.acell b{color:#ff6a13}
 .roster .r-row{align-items:flex-start}
 .roster .r-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .roster .r-main .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}

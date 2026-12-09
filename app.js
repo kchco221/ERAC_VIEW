@@ -1420,18 +1420,27 @@ function roomRoster(num) {
   const hiddenN = visibleDeposits(num).length - deps.length;
   box.appendChild(el('div', 'r-cap', `청중이 수장한 유물 ${deps.length}점${hiddenN ? ` · 가려진 ${hiddenN}점 제외` : ''}`));
   if (!deps.length) box.appendChild(el('div', 'r-empty', '아직 없어요'));
-  const list = el('div', 'r-list');
-  const hm = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
-  for (const d of deps) {
-    const a = artifactByCode(d.code);
-    const sl = slotsByRoom.get(num)?.[d.slot];
-    const r = el('div', 'r-row' + (d.dev === myId() ? ' mine' : ''));
-    const main = el('div', 'r-main');
-    main.append(el('span', 'nm', d.name), el('span', 'who', `${d.researcher} 연구원 · ${a?.name || d.code}`));
-    r.append(el('span', 'ic', a?.icon || '📦'), main, el('span', 'where', `${sl ? `${sl.tier}단 ` : ''}${d.slot + 1}번 칸 · ${hm(d.at)}`));
-    list.appendChild(r);
+  // 12/9 채현: a proper table — which artifact, who looks after it, where it sits, when it came in
+  if (deps.length) {
+    const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })}`; };
+    const wrap = el('div', 'r-list');
+    const tb = el('table', 'r-table');
+    const head = el('tr');
+    for (const h of ['유물', '관리 연구원', '위치', '입고']) head.appendChild(el('th', null, h));
+    tb.appendChild(el('thead')).appendChild(head);
+    const body = tb.appendChild(el('tbody'));
+    for (const d of deps) {
+      const a = artifactByCode(d.code);
+      const sl = slotsByRoom.get(num)?.[d.slot];
+      const tr = el('tr', d.dev === myId() ? 'mine' : null);
+      const art = el('td', 'acell');
+      art.append(el('b', null, `${a?.icon || '📦'} ${d.name}`), el('small', null, `${a?.name || d.code}${d.kg != null ? ` · ${kg(d.kg)}` : ''}`));
+      tr.append(art, el('td', null, d.researcher), el('td', 'num', `${sl ? `${sl.tier}단 ` : ''}${d.slot + 1}번`), el('td', 'num', d.at ? when(d.at) : '-'));
+      body.appendChild(tr);
+    }
+    wrap.appendChild(tb);
+    box.appendChild(wrap);
   }
-  box.appendChild(list);
   const types = Object.entries(placedTypes[num] || {}).sort((x, y) => y[1] - x[1]);
   if (types.length) {
     box.appendChild(el('div', 'r-cap r-cap2', `모델에 미리 놓인 유물 ${types.reduce((t, [, n]) => t + n, 0).toLocaleString('ko-KR')}점`));
