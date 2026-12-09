@@ -535,7 +535,7 @@ function selectSpace(eid) {
   const lv = live.rooms[s.num];
   const d = { ...base, count: roomCount(s.num) };
   $('cTag').textContent = isStorage(s.num) ? `수장고 · ${ENV[base.env] || ''}` : '선택한 실 · IfcSpace';
-  $('cNote').textContent = '※ 프로토타입 · 기존 유물 수치는 가상 값입니다';
+  $('cNote').textContent = '※ 프로토타입 · 기존 유물 수치는 가상 값입니다'; $('cNote').hidden = false;
   $('cName').textContent = s.name;
   $('cFloor').textContent = `${st ? st.name + ' · ' : ''}${s.virtual ? '실 번호' : 'IFC 실 번호'} ${s.num} · ${s.area.toFixed(1)} m²${s.virtual ? ' · 선반 위치로 만든 임시 범위' : ''}`;
   const body = $('cBody');
@@ -1309,7 +1309,7 @@ function openConfirm(eid) {
   const ok = btn('btn primary', '여기에 수장하기', () => deposit(eid, ok, err));
   const btns = el('div', 'btn-row'); btns.append(back, ok);
   body.append(err, btns);
-  $('cNote').textContent = '※ 수장하면 화물용 승강기를 타고 선반 칸까지 가는 길이 재생돼요';
+  $('cNote').hidden = true; // 12/9 채현: route note removed from the confirm card
   $('card').hidden = false;
   document.body.classList.add('card-open');
   shiftView();
