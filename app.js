@@ -68,7 +68,7 @@ function resize() {
   renderer.setSize(host.clientWidth, host.clientHeight);
 }
 window.addEventListener('resize', resize);
-renderer.setAnimationLoop(() => { if (trips.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
@@ -465,9 +465,12 @@ function paintSpaces() {
         else { m.color.copy(liveHeat(Math.sqrt(r))); m.opacity = 0.62 + 0.3 * r; }
         m.depthTest = !has; // a room holding the audience's artifacts reads through walls and the floor above
         s.edge.visible = false; s.edge.material.depthTest = true;
-        if (eid === boardHover || eid === selected) { // named on the board: bright, through everything, outlined
+        const focus = boardHover ?? selected;
+        if (eid === focus) { // named on the board: bright, through everything, outlined
           m.color.set(0xff6a13); m.opacity = 0.92; m.depthTest = false;
           s.edge.visible = true; s.edge.material.color.set(0xe02424); s.edge.material.depthTest = false;
+        } else if (focus != null) { // 12/9 채현: the other rooms go quiet so only that one shows
+          m.color.set(0xdcdcdc); m.opacity = r === null ? 0.06 : 0.14; m.depthTest = true;
         }
         continue;
       }
@@ -1053,6 +1056,19 @@ function simFloor(t, st) {
   for (const m of depositGroup.children) { const sp = spaceByNum(m.userData.deposit); m.visible = !m.userData.hold && !!sp && isVisible(sp.mesh); }
   $('simFloor').textContent = st.name;
 }
+// presenter demo: deposits wait in line and set off a little apart, at most MAX_TRIPS on screen at once,
+// so 20 phones storing together give 20 routes one after another instead of 6 and the rest lost
+const tripQueue = [];
+const MAX_TRIPS = 8, TRIP_GAP_MS = 700;
+let lastTripStart = -1e9;
+function pumpTrips(now = performance.now()) {
+  while (tripQueue.length && trips.length < MAX_TRIPS && now - lastTripStart >= TRIP_GAP_MS) {
+    const d = tripQueue.shift();
+    if (!live.deposits.some((x) => x.id === d.id)) { arriving.delete(d.id); continue; } // deleted meanwhile
+    lastTripStart = now;
+    startTrip(d, null);
+  }
+}
 function runTrips() {
   const now = performance.now();
   for (let i = trips.length - 1; i >= 0; i--) {
@@ -1079,6 +1095,7 @@ function runTrips() {
       t.done?.();
     }
   }
+  pumpTrips(now);
 }
 
 // ---------- slab load of a vault (reference only: the audience check uses free shelf slots) ----------
@@ -1537,7 +1554,7 @@ function onLive(state) {
       const up = (live.rooms[s.num]?.count || 0) - (prev.rooms[s.num]?.count || 0);
       if (up > 0) { if (SCREEN) hitRoom(eid, up); else flashes.set(eid, performance.now()); }
     }
-    if (SCREEN && DEMO) for (const d of fresh) if (trips.length < 6) startTrip(d, null);
+    if (SCREEN && DEMO) for (const d of fresh) { tripQueue.push(d); arriving.add(d.id); } // every deposit gets its route (12/9: past 6 at once they were dropped)
   }
   prevLoaded = true;
   const tag = liveTag();
@@ -1577,8 +1594,21 @@ function startScreen() {
   $('board').hidden = false;
   shiftView();
   heatOn = true;
-  controls.autoRotate = true;
+  // auto-turn with an on/off switch (12/9 채현: on by default; off = the model stays put like the other views)
+  let spin = true;
+  try { spin = localStorage.getItem('screenSpin') !== '0'; } catch {}
+  const spinBtn = el('button', 'spin-btn');
+  spinBtn.type = 'button';
+  const setSpin = (on) => {
+    spin = on; controls.autoRotate = on;
+    spinBtn.textContent = on ? '자동 회전 켜짐' : '자동 회전 꺼짐';
+    spinBtn.classList.toggle('off', !on);
+    try { localStorage.setItem('screenSpin', on ? '1' : '0'); } catch {}
+  };
+  spinBtn.addEventListener('click', () => setSpin(!spin));
+  document.body.appendChild(spinBtn);
   controls.autoRotateSpeed = 0.5;
+  setSpin(spin);
   showFloor('all');
   modelRoot.updateMatrixWorld(true);
   const shown = new THREE.Box3();
@@ -1616,14 +1646,14 @@ function drawBoard(prev, fresh) {
   }
   const recent = el('div', 'b-recent');
   recent.appendChild(el('div', 'r-cap', '방금 수장된 유물'));
-  for (const d of visibleDeposits().slice(-6).reverse()) {
+  for (const d of visibleDeposits().slice(-3).reverse()) { // three fit once the footnote is gone (12/9)
     const a = artifactByCode(d.code);
     const line = el('div', 'r-line' + (fresh.some((f) => f.id === d.id) ? ' new' : ''));
     line.textContent = `${a?.icon || '📦'} ${d.hidden ? '(가려진 이름)을' : `${d.researcher} 연구원이 '${d.name}'${eulReul(d.name)}`} ${roomLabel(spaceByNum(d.room) || { name: d.room })}에 수장`;
     recent.appendChild(line);
   }
-  const foot = el('div', 'b-foot', store?.mode === 'local' ? '공유 저장소 미연결 · 이 기기 기록만 표시' : `휴대폰에서 수장하면 바로 반영돼요 · 주황 막대 = 최대 적재 무게 대비 수장 무게 (선반 1단 ${loading.boardKg || 10} kg 가정)`);
-  b.replaceChildren(head, rows, recent, foot);
+  // footnote removed (12/9 채현); only the warning stays, when the shared store is not connected
+  b.replaceChildren(head, rows, recent, ...(store?.mode === 'local' ? [el('div', 'b-foot', '공유 저장소 미연결 · 이 기기 기록만 표시')] : []));
   clearTimeout(drawBoard.t);
   if ([...bumped.values()].some((t) => now - t < 2500)) drawBoard.t = setTimeout(() => drawBoard(live, []), 2600); // let the highlight fade
 }
