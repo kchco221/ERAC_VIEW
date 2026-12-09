@@ -1617,6 +1617,7 @@ function startScreen() {
   paintSpaces();
   $('subtitle').textContent = DEMO ? '시연 모드 · 수장 동선 재생' : '청중 참여 · 실시간 유물 수장 현황';
   drawBoard(live, []);
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => drawBoard(live, []), 200); }); // log count follows the panel height
 }
 const bumped = new Map(); // room -> time its number last went up
 function drawBoard(prev, fresh) {
@@ -1646,7 +1647,7 @@ function drawBoard(prev, fresh) {
   }
   const recent = el('div', 'b-recent');
   recent.appendChild(el('div', 'r-cap', '방금 수장된 유물'));
-  for (const d of visibleDeposits().slice(-3).reverse()) { // three fit once the footnote is gone (12/9)
+  for (const d of visibleDeposits().slice(-30).reverse()) { // 12/9 채현: as many as the panel has room for (trimmed below)
     const a = artifactByCode(d.code);
     const line = el('div', 'r-line' + (fresh.some((f) => f.id === d.id) ? ' new' : ''));
     line.textContent = `${a?.icon || '📦'} ${d.hidden ? '(가려진 이름)을' : `${d.researcher} 연구원이 '${d.name}'${eulReul(d.name)}`} ${roomLabel(spaceByNum(d.room) || { name: d.room })}에 수장`;
@@ -1654,6 +1655,9 @@ function drawBoard(prev, fresh) {
   }
   // footnote removed (12/9 채현); only the warning stays, when the shared store is not connected
   b.replaceChildren(head, rows, recent, ...(store?.mode === 'local' ? [el('div', 'b-foot', '공유 저장소 미연결 · 이 기기 기록만 표시')] : []));
+  // keep only the lines that fit whole in the space left under the room list
+  const bottom = recent.getBoundingClientRect().bottom;
+  for (const line of [...recent.querySelectorAll('.r-line')]) if (line.getBoundingClientRect().bottom > bottom + 0.5) line.remove();
   clearTimeout(drawBoard.t);
   if ([...bumped.values()].some((t) => now - t < 2500)) drawBoard.t = setTimeout(() => drawBoard(live, []), 2600); // let the highlight fade
 }
