@@ -49,6 +49,8 @@ scene.add(sun);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+// 12/9 채현: one-finger turn on phones was too quick (default 1 = a full turn per screen height) → 0.5, and the glide stops sooner
+if (matchMedia('(pointer: coarse)').matches) { controls.rotateSpeed = 0.5; controls.dampingFactor = 0.1; }
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.screenSpacePanning = true;
 
