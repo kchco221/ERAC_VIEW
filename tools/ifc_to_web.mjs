@@ -68,6 +68,8 @@ function autoShift(mesh) {
 const MAX_TRIS = 4000;
 const boxed = { count: 0, tris: 0 };
 const FURN_TRIS = 1000; // furniture up to this keeps its real shape
+const FURN_SIMPLE = 300; // denser furniture (up to MAX_TRIS) is simplified to about this many triangles
+const simplified = { count: 0, from: 0, to: 0 };
 const boxedIds = new Set();
 const BOX_COLOR = { x: 0.82, y: 0.71, z: 0.55, w: 1 };
 function bounds(parts) {
@@ -101,6 +103,46 @@ const mergeParts = (list, color) => {
   const cat = (a, T) => { const out = new T(a.reduce((t, x) => t + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
   return { pos: cat(pos, Float32Array), nor: cat(nor, Float32Array), idx: cat(idx, Uint32Array), color };
 };
+
+// vertex clustering: snap to a grid, merge, drop collapsed triangles; the grid coarsens until the part is under `target`
+// (chairs: ~1,800–3,900 triangles in Revit → ~300–500, still recognisably chairs; 채현 12/10 didn't want boxes)
+function simplifyPart(p, target) {
+  const { pos, idx } = p;
+  if (idx.length / 3 <= target) return p;
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.length; i += 3) for (let j = 0; j < 3; j++) { mn[j] = Math.min(mn[j], pos[i + j]); mx[j] = Math.max(mx[j], pos[i + j]); }
+  const span = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) || 1;
+  let best = p;
+  for (let cells = 64; cells >= 6; cells = Math.floor(cells * 0.85)) {
+    const cell = span / cells, map = new Map(), sum = [], cnt = [], remap = new Uint32Array(pos.length / 3);
+    for (let i = 0; i < pos.length / 3; i++) {
+      const k = [0, 1, 2].map((j) => Math.floor((pos[i * 3 + j] - mn[j]) / cell)).join(',');
+      let id = map.get(k);
+      if (id === undefined) { id = cnt.length; map.set(k, id); sum.push(0, 0, 0); cnt.push(0); }
+      for (let j = 0; j < 3; j++) sum[id * 3 + j] += pos[i * 3 + j];
+      cnt[id]++; remap[i] = id;
+    }
+    const seen = new Set(), out = [];
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = remap[idx[t]], b = remap[idx[t + 1]], c = remap[idx[t + 2]];
+      if (a === b || b === c || a === c) continue;
+      const key = [a, b, c].sort((x, y) => x - y).join(',');
+      if (!seen.has(key)) { seen.add(key); out.push(a, b, c); }
+    }
+    const P = new Float32Array(cnt.length * 3), N = new Float32Array(cnt.length * 3);
+    for (let i = 0; i < cnt.length; i++) for (let j = 0; j < 3; j++) P[i * 3 + j] = sum[i * 3 + j] / cnt[i];
+    for (let t = 0; t < out.length; t += 3) {
+      const a = out[t] * 3, b = out[t + 1] * 3, c = out[t + 2] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+      for (const q of [a, b, c]) for (let j = 0; j < 3; j++) N[q + j] += n[j];
+    }
+    for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+    best = { pos: P, nor: N, idx: Uint32Array.from(out), color: p.color };
+    if (out.length / 3 <= target) break;
+  }
+  return best;
+}
 
 // ---------- shelves and artifacts ----------
 // Shelves are rebuilt as posts + boards at the detected tier heights (the Revit family is ~600 triangles each);
@@ -223,7 +265,11 @@ function take(mesh) {
     furniture.push({ name: otype.split(':')[0], mn, mx, f: frameOf(parts) });
     if (triCount > FURN_TRIS) { boxed.count++; boxed.tris += triCount; parts.splice(0, parts.length, boxOf(parts)); boxedIds.add(eid); }
   }
-  if (role === null && type !== SPACE && !boxedIds.has(eid) && triCount > (type === WebIFC.IFCFURNITURE ? FURN_TRIS : MAX_TRIS)) {
+  if (role === null && type === WebIFC.IFCFURNITURE && !boxedIds.has(eid) && triCount > FURN_TRIS && triCount <= MAX_TRIS) {
+    // chairs and other mid-size furniture: simplified real shape (~300 triangles) instead of a box
+    for (let i = 0; i < parts.length; i++) parts[i] = simplifyPart(parts[i], Math.max(12, Math.round((FURN_SIMPLE * parts[i].idx.length) / 3 / triCount)));
+    simplified.count++; simplified.from += triCount; simplified.to += parts.reduce((t, p) => t + p.idx.length / 3, 0);
+  } else if (role === null && type !== SPACE && !boxedIds.has(eid) && triCount > (type === WebIFC.IFCFURNITURE ? FURN_TRIS : MAX_TRIS)) {
     // very dense objects (chairs, scanned bones…) become a simple box at the same place: a phone can't draw millions of triangles
     boxed.count++; boxed.tris += triCount; parts.splice(0, parts.length, boxOf(parts)); boxedIds.add(eid);
   }
@@ -236,6 +282,7 @@ function take(mesh) {
 }
 api.StreamAllMeshes(model, take);
 api.StreamAllMeshesWithTypes(model, [SPACE], take);
+log('furniture simplified:', simplified.count, 'objects,', simplified.from, '→', simplified.to, 'triangles');
 log('meshes', pieces.length, 'elements,', spaces.length, 'spaces;', boxed.count, 'dense objects shown as boxes (', boxed.tris, 'triangles saved);', shelves.length, 'shelves,', placed.length, 'placed artifacts');
 
 // storey floor heights in model coordinates, from the rooms on each storey

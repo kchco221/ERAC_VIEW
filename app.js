@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createStore, LIMITS } from './store.js?v=12082345';
 
-const MODEL_URL = 'model/building.glb.gz?v=1207c'; // made from the Revit IFC by tools/ifc_to_web.mjs
+const MODEL_URL = 'model/building.glb.gz?v=1210chair'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
 const DATA_URL = 'data/rooms.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
 const STRUCT_URL = 'data/structure.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
@@ -167,6 +167,9 @@ async function load() {
       bg.setAttribute('normal', new THREE.BufferAttribute(acc(prim.attributes.NORMAL), 3));
       bg.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
       const x = node.extras || {};
+      // Rooms Revit couldn't close with walls come out as 4.5 m² full-height boxes (1F 로비·복도·화학전처리실-2 조각,
+      // 5F 화장실·승강기·복도…): a see-through blue block in the middle of the floor, so leave them out (채현 12/10)
+      if (x.space && x.area < 5) continue;
       if (x.space) {
         const obj = new THREE.Mesh(bg, spaceIdle());
         obj.userData = { eid: ci, type: SPACE };
