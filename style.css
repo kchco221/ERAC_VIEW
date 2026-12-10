@@ -327,6 +327,7 @@ body.clean .pb-rooms button.rec{background:var(--ink);color:#fff;border-color:va
 body.clean .pb-rooms button.no{opacity:.45}
 body.clean .toast{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}
 .cap-add{font-size:12px;color:var(--orange);font-weight:700;margin-top:4px;text-align:right}
+.cap-src{font-size:11px;color:var(--quiet);margin-top:4px;line-height:1.4}
 
 .env.climate b{display:block;font-size:14px}.env.climate small{display:block;margin-top:3px;font-size:11px;opacity:.7}
 

@@ -612,7 +612,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
   const items = d.items || [];
   const L = roomLoad(s.num, A);
   const artKg = L.baseKg + L.liveKg;
-  const rackT = (loading.rack_kPa * A) / 9.81;          // kN -> t
+  const rackT = furniture(s.num).kg / 1000;            // shelf units / cabinets, data/loading.json
   const usedT = rackT + artKg / 1000;
   const main = items[0];
   const mainKg = main ? (loading.unitKg[main[0]] ?? loading.defaultKg) : loading.defaultKg;
@@ -624,7 +624,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
   const chips = el('div', 'rho-chips');
   rhoRow.appendChild(chips);
   sec.append(gaugeBox, rhoRow);
-  sec.appendChild(el('div', 'note', `구역 ${zoneKey} · 수용하중: Robot 해석 · 면적: IFC 실 형상 · 유물 무게·선반 하중은 가정값${L.temp ? ` · 이 구역 최종 철근비 미정, 기존 적재를 받는 최소값 ${L.rho}%로 표시` : ''}`));
+  sec.appendChild(el('div', 'note', `구역 ${zoneKey} · 수용하중: Robot 해석 · 면적: IFC 실 형상 · 유물 무게·선반 자중은 가정값${L.temp ? ` · 이 구역 최종 철근비 미정, ${L.rho}%로 가정` : ''}`));
 
   const draw = (i) => {
     chips.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === i));
@@ -645,7 +645,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
     const rows = el('div', 'g-rows');
     const row = (k, v, cls) => { const r = el('div', 'g-row ' + (cls || '')); r.append(el('span', null, k), el('b', null, v)); rows.appendChild(r); };
     row('바닥 최대 수용하중', `${fmt(q)} kPa × ${fmt(A, 0)} m²`);
-    row('선반·설비 하중', `${fmt(rackT)} t`);
+    row('선반·캐비닛 자중', `${fmt(rackT)} t`);
     row('유물 하중', `${fmt(artKg / 1000)} t`);
     if (capT > usedT) {
       const leftT = capT - usedT;
@@ -930,19 +930,41 @@ function drawDeposits() {
   for (const m of depositGroup.children) { const sp = spaceByNum(m.userData.deposit); m.visible = !m.userData.hold && !!sp && isVisible(sp.mesh); }
 }
 const freeSlots = (num) => Math.max(0, (slotsByRoom.get(num)?.length || 0) - (live.rooms[num]?.next || 0));
-// shelf capacity of a room: Revit artifacts + audience artifacts, out of every slot on its shelves
-// weight on the shelves vs what the shelves can hold (boards × assumed load per board, data/loading.json boardKg)
+// load gauge of a storage room (채현 12/10): the ceiling is the slab's allowable load from the Robot analysis
+// (data/structure.json, the room's zone in data/rooms.json) × the room's floor area (IFC); what is used starts with the
+// furniture's own weight (shelf units / cabinets, data/loading.json) and the artifacts already on it, then the audience's
 // the audience check itself still only needs a free slot
-const boardsByRoom = {};
-function capacity(num) {
-  if (!(num in boardsByRoom)) boardsByRoom[num] = (collection?.shelves || []).filter((sh) => sh.room === num).reduce((t, sh) => t + sh.tiers.length, 0);
-  const capKg = boardsByRoom[num] * (loading.boardKg || 10);
-  const baseKg = (rooms[num]?.items || []).reduce((t, [n, c]) => t + c * (loading.unitKg[n] ?? loading.defaultKg), 0);
-  const addKg = live.rooms[num]?.kg || 0;
-  const usedKg = baseKg + addKg;
-  return { capKg, usedKg, addKg, pct: capKg ? Math.min(100, (usedKg / capKg) * 100) : 0 };
+const furnitureByRoom = {};
+function furniture(num) {
+  if (!(num in furnitureByRoom)) {
+    const list = (collection?.shelves || []).filter((sh) => sh.room === num);
+    const shelves = list.filter((sh) => !sh.cabinet).length, cabinets = list.length - shelves;
+    furnitureByRoom[num] = { shelves, cabinets, kg: shelves * (loading.shelfUnitKg ?? 35) + cabinets * (loading.cabinetKg ?? 60) };
+  }
+  return furnitureByRoom[num];
 }
-const kg = (v) => `${(v < 100 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('ko-KR')} kg`;
+// the zone's reinforcement ratio: the one applied in the design, else loading.rhoDefault (undecided zones)
+function zoneRho(z) {
+  let i = z.rho_applied != null ? structure.rho.indexOf(z.rho_applied) : -1;
+  const temp = i < 0;
+  if (temp) i = Math.max(0, structure.rho.indexOf(loading.rhoDefault ?? 1.0));
+  return { i, rho: structure.rho[i], temp };
+}
+function capacity(num) {
+  const d = rooms[num] || {};
+  const z = structure?.zones?.[d.zone];
+  const area = spaceByNum(num)?.area || 0;
+  const f = furniture(num);
+  const baseKg = (d.items || []).reduce((t, [n, c]) => t + c * (loading.unitKg[n] ?? loading.defaultKg), 0);
+  const addKg = live.rooms[num]?.kg || 0;
+  const usedKg = f.kg + baseKg + addKg;
+  if (!z || !area) return { capKg: 0, usedKg, addKg, baseKg, furnKg: f.kg, pct: 0 };
+  const R = zoneRho(z);
+  const capKg = (z.q_kPa[R.i] * area * 1000) / 9.81; // kN -> kg
+  return { capKg, usedKg, addKg, baseKg, furnKg: f.kg, area, zone: d.zone, q: z.q_kPa[R.i], rho: R.rho, temp: R.temp, pct: capKg ? Math.min(100, (usedKg / capKg) * 100) : 100 };
+}
+window.__erac = { capacity, furniture, get rooms() { return rooms; }, spaces: () => [...spaces.values()].map(({ num, name, area, virtual }) => ({ num, name, area, virtual })), collection: () => collection };
+const kg = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('ko-KR', { maximumFractionDigits: v < 100000 ? 1 : 0, minimumFractionDigits: v < 100000 ? 1 : 0 })} t` : `${(v < 100 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('ko-KR')} kg`);
 const visibleDeposits = (num) => live.deposits.filter((d) => !num || d.room === num);
 const shownName = (d) => (d.hidden ? '(가려진 이름)' : `'${d.name}'`);
 const shownWho = (d) => (d.hidden ? '' : `${d.researcher} 연구원`);
@@ -1109,13 +1131,8 @@ function roomLoad(num, area) {
   if (!z) return null;
   const baseKg = (d.items || []).reduce((t, [n, c]) => t + c * (loading.unitKg[n] ?? loading.defaultKg), 0);
   const liveKg = live.rooms[num]?.kg || 0;
-  const rackT = (loading.rack_kPa * area) / 9.81;
-  let i = z.rho_applied != null ? structure.rho.indexOf(z.rho_applied) : -1;
-  const temp = i < 0;
-  if (temp) {
-    i = structure.rho.findIndex((_, k) => (z.q_kPa[k] * area) / 9.81 > rackT + baseKg / 1000);
-    if (i < 0) i = structure.rho.length - 1;
-  }
+  const rackT = furniture(num).kg / 1000;
+  const { i, temp } = zoneRho(z);
   const capT = (z.q_kPa[i] * area) / 9.81;
   return { zone: d.zone, rho: structure.rho[i], temp, capT, rackT, baseKg, liveKg, usedT: rackT + (baseKg + liveKg) / 1000 };
 }
@@ -1386,9 +1403,10 @@ function capBar(num) {
   const c = capacity(num);
   const box = el('div', 'cap-box');
   const top = el('div', 'cap-top');
-  top.append(el('span', null, c.capKg ? `최대 ${kg(c.capKg)} 중` : '적재 무게'), el('b', null, c.capKg ? `${kg(c.usedKg)} 수장 · ${c.pct.toFixed(1)}%` : `${kg(c.usedKg)} 수장 (모델에 선반 없음)`));
+  top.append(el('span', null, c.capKg ? `허용하중 ${kg(c.capKg)} 중` : '적재 무게'), el('b', null, c.capKg ? `${kg(c.usedKg)} · ${c.pct.toFixed(1)}%` : `${kg(c.usedKg)} (구조 구역 없음)`));
   const bar = el('div', 'cap-bar'); const fill = el('i'); fill.style.width = `${c.pct}%`; bar.appendChild(fill);
   box.append(top, bar);
+  if (c.capKg) box.appendChild(el('div', 'cap-src', `선반 자중 ${kg(c.furnKg)} + 기존 유물 ${kg(c.baseKg)}${c.addKg ? ` + 청중 ${kg(c.addKg)}` : ''} · Robot 구역 ${c.zone} (${c.q} kPa, ρ ${c.rho}%${c.temp ? ' 가정' : ''}) × ${Math.round(c.area)} m²`));
   if (c.addKg) box.appendChild(el('div', 'cap-add', `오늘 청중이 +${kg(c.addKg)} 수장`));
   return box;
 }
@@ -1659,7 +1677,7 @@ function drawBoard(prev, fresh) {
     r.addEventListener('mouseleave', () => { if (boardHover === eid) boardHover = null; if (eid !== selected) r.classList.remove('on'); paintSpaces(); });
     r.addEventListener('click', () => { if (selected === eid && !$('card').hidden) closeCard(); else selectSpace(eid); drawBoard(live, []); });
     const nm = el('div', 'b-name');
-    nm.append(el('b', null, roomLabel(s)), el('span', null, `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${c.capKg ? `${kg(c.usedKg)} / ${kg(c.capKg)}` : '모델에 선반 없음'}`));
+    nm.append(el('b', null, roomLabel(s)), el('span', null, `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${c.capKg ? `${kg(c.usedKg)} / ${kg(c.capKg)}` : '구조 구역 없음'}`));
     const cnt = el('div', 'b-count', `+${n}`);
     const g = el('div', 'b-gauge'); const fill = el('i'); fill.style.width = `${c.pct}%`; g.appendChild(fill);
     const pct = el('div', 'b-pct', `${c.pct.toFixed(1)}%`);
