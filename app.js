@@ -410,7 +410,8 @@ function frameFloor(key) {
   if (key === 'all') return fitCamera(modelRoot, undefined, START_DIR, 0.95);
   const box = new THREE.Box3();
   for (const s of spaces.values()) if (String(s.storeyId) === key) { s.mesh.geometry.computeBoundingBox(); box.union(s.mesh.geometry.boundingBox.clone().applyMatrix4(s.mesh.matrixWorld)); }
-  if (!box.isEmpty()) fitCamera(null, box, new THREE.Vector3(0.55, 1.5, 0.8), 0.8);
+  // 12/10 채현: every floor looks from the same side as 전체 (START_DIR), only steeper (~57°) so the rooms stay visible
+  if (!box.isEmpty()) fitCamera(null, box, new THREE.Vector3(START_DIR.x, Math.hypot(START_DIR.x, START_DIR.z) * 1.55, START_DIR.z), 0.8);
 }
 let modelRoot = null;
 function showFloor(key) {
