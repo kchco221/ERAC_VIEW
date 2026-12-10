@@ -124,6 +124,7 @@ async function firebaseStore(cfg, onChange) {
     },
     // ---- admin (signed in with the admin e-mail account) ----
     async adminLogin(email, password) { await fa.signInWithEmailAndPassword(auth, email, password); },
+    adminEmail() { const u = auth.currentUser; return u && !u.isAnonymous ? (u.email || '관리자') : ''; },
     async hide(id, hidden) { await fs.updateDoc(fs.doc(db, 'deposits', id), { hidden }); },
     async remove(id) {
       await fs.runTransaction(db, async (tx) => {
@@ -181,6 +182,7 @@ function localStore(onChange) {
       return dep;
     },
     async adminLogin() {},
+    adminEmail() { return '이 기기'; },
     async hide(id, hidden) { state.deposits = state.deposits.map((d) => (d.id === id ? { ...d, hidden } : d)); save(); },
     async remove(id) {
       const d = state.deposits.find((x) => x.id === id); if (!d) return;

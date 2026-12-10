@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js?v=12102330';
+import { createStore, LIMITS } from './store.js?v=12110720';
 
 const MODEL_URL = 'model/building.glb.gz?v=1210chair'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -1838,28 +1838,57 @@ function startAdmin() {
   document.body.classList.add('admin');
   $('actions').hidden = true;
   $('admin').hidden = false;
+  // 12/11: the panel covers the whole screen, but the 3D scene kept drawing behind it and on a busy PC
+  // the second press of '전체 초기화' landed after the 5 s confirm window → it only re-armed, never reset
+  renderer.setAnimationLoop(null);
   drawAdmin();
 }
 let adminArmed = 0;
+// 12/11: toasts sat under this panel (z-index), so login/reset results were invisible → keep the result in the panel itself
+let adminMsg = null, adminBusy = false;
+const adminForm = { email: '', pw: '' };
+const adminErr = (e) => ({
+  'permission-denied': '권한 없음 — 관리자 로그인이 안 된 상태예요. 위에서 관리자 로그인부터 해 주세요',
+  'auth/invalid-credential': '이메일 또는 비밀번호가 틀렸어요', 'auth/wrong-password': '비밀번호가 틀렸어요',
+  'auth/user-not-found': '그 이메일의 관리자 계정이 없어요', 'auth/invalid-email': '이메일 형식이 틀렸어요',
+  'auth/too-many-requests': '시도가 너무 많아요. 잠시 뒤 다시 해 주세요', 'auth/network-request-failed': '인터넷 연결을 확인해 주세요',
+}[e?.code] || (e?.code || e?.message || '알 수 없는 오류'));
+function setAdminMsg(text, kind) { adminMsg = { text, kind }; toast(text); drawAdmin(); }
 function drawAdmin() {
   const box = $('admin');
   if (box.hidden) return;
   const head = el('div', 'ad-head');
   head.append(el('h2', null, '관리자'), el('span', null, store.mode === 'local' ? '연습 모드(이 기기)' : 'Firebase 공유'));
   const nodes = [head];
+  const who = store.adminEmail?.() || '';
   if (store.mode === 'shared') {
-    const email = el('input'); email.type = 'email'; email.placeholder = '관리자 이메일';
-    const pw = el('input'); pw.type = 'password'; pw.placeholder = '비밀번호';
-    const login = btn('btn', '관리자 로그인', async () => { try { await store.adminLogin(email.value, pw.value); toast('로그인했어요'); } catch (e) { toast('로그인 실패: ' + e.code); } });
-    const f = el('div', 'ad-login'); f.append(email, pw, login);
-    nodes.push(f);
+    if (who) nodes.push(el('div', 'ad-status ok', `관리자 로그인됨: ${who}`));
+    else {
+      const email = el('input'); email.type = 'email'; email.placeholder = '관리자 이메일'; email.value = adminForm.email;
+      const pw = el('input'); pw.type = 'password'; pw.placeholder = '비밀번호'; pw.value = adminForm.pw;
+      email.oninput = () => { adminForm.email = email.value; };
+      pw.oninput = () => { adminForm.pw = pw.value; };
+      const doLogin = async () => {
+        try { await store.adminLogin(email.value.trim(), pw.value); adminForm.pw = ''; setAdminMsg('관리자 로그인했어요. 이제 전체 초기화를 누를 수 있어요', 'ok'); }
+        catch (e) { setAdminMsg('로그인 실패: ' + adminErr(e), 'bad'); }
+      };
+      pw.onkeydown = (ev) => { if (ev.key === 'Enter') doLogin(); };
+      const login = btn('btn', '관리자 로그인', doLogin);
+      const f = el('div', 'ad-login'); f.append(email, pw, login);
+      nodes.push(f);
+      nodes.push(el('div', 'ad-status bad', '아직 관리자 로그인 전이에요 (새로고침하면 다시 로그인해야 해요). 초기화·삭제는 로그인 후에만 돼요'));
+    }
   }
-  const reset = btn('btn danger', adminArmed > Date.now() ? '정말 전부 지울까요? 한 번 더 누르면 초기화' : `전체 초기화 (수장 ${live.total}건)`, async () => {
-    if (adminArmed < Date.now()) { adminArmed = Date.now() + 5000; drawAdmin(); return; }
-    adminArmed = 0;
-    try { await store.reset(); await store.seedArtifacts(artifacts); toast('초기화했어요'); } catch (e) { toast('초기화 실패: ' + (e.code || e.message)); }
-    drawAdmin();
+  if (adminMsg) nodes.push(el('div', 'ad-status ' + (adminMsg.kind || ''), adminMsg.text));
+  const reset = btn('btn danger', adminBusy ? '초기화하는 중…' : adminArmed > Date.now() ? '정말 전부 지울까요? 한 번 더 누르면 초기화' : `전체 초기화 (수장 ${live.total}건)`, async () => {
+    if (adminBusy) return;
+    if (store.mode === 'shared' && !store.adminEmail?.()) return setAdminMsg('초기화 실패: ' + adminErr({ code: 'permission-denied' }), 'bad');
+    if (adminArmed < Date.now()) { adminArmed = Date.now() + 15000; drawAdmin(); setTimeout(drawAdmin, 15100); return; }
+    adminArmed = 0; adminBusy = true; drawAdmin();
+    try { await store.reset(); await store.seedArtifacts(artifacts); adminBusy = false; setAdminMsg(`초기화했어요 (지금 수장 ${live.total}건)`, 'ok'); }
+    catch (e) { adminBusy = false; setAdminMsg('초기화 실패: ' + adminErr(e), 'bad'); }
   });
+  if (adminBusy) reset.disabled = true;
   const dl = btn('btn', '수장 기록 내려받기 (JSON)', () => {
     const blob = new Blob([JSON.stringify(live, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `erac-deposits-${new Date().toISOString().slice(0, 16)}.json`; a.click();
