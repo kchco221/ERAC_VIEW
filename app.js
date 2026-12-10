@@ -963,7 +963,7 @@ function capacity(num) {
   const capKg = (z.q_kPa[R.i] * area * 1000) / 9.81; // kN -> kg
   return { capKg, usedKg, addKg, baseKg, furnKg: f.kg, area, zone: d.zone, q: z.q_kPa[R.i], rho: R.rho, temp: R.temp, pct: capKg ? Math.min(100, (usedKg / capKg) * 100) : 100 };
 }
-window.__erac = { capacity, furniture, get rooms() { return rooms; }, spaces: () => [...spaces.values()].map(({ num, name, area, virtual }) => ({ num, name, area, virtual })), collection: () => collection };
+window.__erac = { slots: () => Object.fromEntries([...slotsByRoom].map(([k, v]) => [k, v.length])), preset: () => collection.placed.filter((p) => p.preset).length, capacity, furniture, get rooms() { return rooms; }, spaces: () => [...spaces.values()].map(({ num, name, area, virtual }) => ({ num, name, area, virtual })), collection: () => collection };
 const kg = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('ko-KR', { maximumFractionDigits: v < 100000 ? 1 : 0, minimumFractionDigits: v < 100000 ? 1 : 0 })} t` : `${(v < 100 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('ko-KR')} kg`);
 const visibleDeposits = (num) => live.deposits.filter((d) => !num || d.room === num);
 const shownName = (d) => (d.hidden ? '(가려진 이름)' : `'${d.name}'`);
