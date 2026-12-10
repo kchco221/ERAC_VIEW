@@ -1187,11 +1187,28 @@ const eulReul = (w) => { const c = String(w).trim().slice(-1).charCodeAt(0) - 0x
 const SLOGAN = ['Artifact Meets Architecture', '유물 정보와 건축 정보가 만나는 BIM 통합관리'];
 const sloganEl = (cls = 'slogan') => { const s = el('div', cls); s.append(el('b', null, SLOGAN[0]), el('span', null, SLOGAN[1])); return s; };
 const left = () => Math.max(0, LIMITS.perDevice - (store?.mine().length || 0));
-const quota = () => el('div', 'quota', `이 휴대폰으로 수장할 수 있는 횟수 ${left()}/${LIMITS.perDevice}회`);
+const quota = () => el('div', 'quota', `이 휴대폰으로 남은 수장 ${left()}/${LIMITS.perDevice}회`);
+// 12/10 UI pass: a slim 4-part progress line with the step's name, instead of four grey tabs
+const STEP_NAMES = ['유물 고르기', '이름 붙이기', '보관실 고르기', '수장 확인'];
 function stepsBar(n) {
-  const bar = el('ol', 'steps');
-  ['유물', '이름', '보관실', '수장'].forEach((t, i) => { const li = el('li', i + 1 === n ? 'on' : i + 1 < n ? 'done' : '', t); bar.appendChild(li); });
-  return bar;
+  const box = el('div', 'stepper');
+  const lab = el('div', 'st-lab');
+  lab.append(el('b', null, `${n}/4`), el('span', null, STEP_NAMES[n - 1]));
+  const bar = el('ol', 'st-seg');
+  STEP_NAMES.forEach((t, i) => bar.appendChild(el('li', i + 1 <= n ? 'on' : '')));
+  box.append(lab, bar);
+  return box;
+}
+// rendered picture of the artifact's Revit family (img/art/<code>.png, made from model/artifacts.glb.gz)
+function thumb(a, cls = 'thumb') {
+  const w = el('span', cls);
+  if (catColor[a?.cat]) w.style.setProperty('--cat', catColor[a.cat]);
+  if (!a) return w;
+  const img = el('img');
+  img.src = `img/art/${a.code}.png`; img.alt = a.name; img.decoding = 'async';
+  img.onerror = () => img.remove();
+  w.appendChild(img);
+  return w;
 }
 
 let stream = null, scanTimer = 0;
@@ -1220,24 +1237,26 @@ function artifactList() {
   const grid = el('div', 'art-grid');
   // no cards to hand out any more (12/8 채현): the audience picks one of the 8 artifacts here, as often as they like
   for (const a of artifacts) {
-    const b = btn('', null, () => openArtifact(a));
-    if (catColor[a.cat]) b.style.boxShadow = `inset 0 -3px 0 ${catColor[a.cat]}`;
-    b.append(el('span', 'ic', a.icon), el('span', 'nm', a.name), el('span', 'code', `${a.cat || a.material} · 약 ${a.weightKg} kg`));
+    const b = btn('art-item', null, () => (left() > 0 ? openNaming(a) : openArtifact(a)));
+    const cat = el('span', 'code');
+    cat.append(el('i', 'dot'), document.createTextNode(`${a.cat || a.material} · ${a.weightKg} kg`));
+    if (catColor[a.cat]) cat.firstChild.style.background = catColor[a.cat];
+    b.append(thumb(a), el('span', 'nm', a.name), cat);
     grid.appendChild(b);
   }
   return grid;
 }
 function openPicker() {
-  openSheet(stepsBar(1), el('h2', null, '수장할 유물을 골라 주세요'), el('div', 'sub', '8가지 유물 중 하나를 골라 이름을 붙이고, 원하는 보관실에 넣어 보세요'), artifactList(), quota());
+  openSheet(stepsBar(1), el('h2', null, '어떤 유물을 수장할까요?'), el('div', 'sub', '고른 유물에 이름을 붙여 원하는 보관실 선반에 올려요'), artifactList(), quota());
 }
 
 const weightClass = (kg) => (kg < 1 ? '초소형' : kg < 5 ? '소형' : kg < 20 ? '중형' : kg < 50 ? '대형' : '중량');
 function artHead(a) {
-  const ph = el('div', 'ph');
-  if (a.photo) { const img = el('img'); img.src = a.photo; img.alt = a.name; ph.appendChild(img); } else ph.textContent = a.icon;
-  if (catColor[a.cat]) ph.style.boxShadow = `inset 0 0 0 4px ${catColor[a.cat]}`;
+  const ph = thumb(a, 'ph');
   const info = el('div');
-  info.append(el('h2', null, a.name), el('div', 'meta', `${a.era} · ${a.cat || a.material}`), el('div', 'meta', `${weightClass(a.weightKg)} 유물 · 포장 포함 약 ${a.weightKg} kg`));
+  const tags = el('div', 'a-tags');
+  tags.append(el('span', null, a.era), el('span', null, a.cat || a.material), el('span', null, `${weightClass(a.weightKg)} · 약 ${a.weightKg} kg`));
+  info.append(el('h2', null, a.name), tags, el('div', 'meta', `보관: ${ENV[a.env] || ''}`));
   const head = el('div', 'art');
   head.append(ph, info);
   return head;
@@ -1274,17 +1293,18 @@ function field(label, max, placeholder, value) {
 }
 function openNaming(a, prev = {}) {
   if (left() <= 0) return openArtifact(a);
-  const n = field('유물 이름', LIMITS.nameMax, `비우면 "${a.name} #번호"`, prev.name);
-  const r = field('연구원 이름', LIMITS.researcherMax, '비우면 "익명 연구원"', prev.researcher);
+  const n = field('유물 이름', LIMITS.nameMax, `예) 우리 동네 ${a.name}`, prev.name);
+  const r = field('연구원 이름', LIMITS.researcherMax, '예) 홍길동', prev.researcher);
   const err = el('div', 'env bad'); err.hidden = true;
-  const go = btn('btn primary', '다음 · 보관실 고르기', () => {
+  const go = btn('btn primary', '다음', () => {
     const name = cleanText(n.input.value, LIMITS.nameMax), researcher = cleanText(r.input.value, LIMITS.researcherMax);
     if (isBad(name) || isBad(researcher)) { err.textContent = '쓸 수 없는 말이 들어 있어요. 다른 이름을 써 주세요'; err.hidden = false; return; }
     startPick(a, { name: name || `${a.name} #${(live.total || 0) + 1}`, researcher: researcher || '익명', typed: { name, researcher } });
   });
   n.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') r.input.focus(); });
   r.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
-  openSheet(stepsBar(2), artHead(a), el('div', 'sub', '같은 유물 모델이라도 붙인 이름으로 하나뿐인 유물이 돼요. 이름은 건물 선반과 발표 화면에 보여요'), n.wrap, r.wrap, err, go, btn('btn', '뒤로', () => openArtifact(a)));
+  // 12/10 UI pass: picking an artifact lands here directly (the separate info screen only shows when the 3 tries are used up)
+  openSheet(stepsBar(2), artHead(a), n.wrap, r.wrap, el('div', 'hint', '비워 두면 자동으로 이름이 붙어요. 이름은 선반과 발표 화면에 보여요'), err, go, btn('btn ghost', '다른 유물 고르기', openPicker));
 }
 
 // ---- step 3: rooms ranked — right environment first, then the most free slots ----
@@ -1307,14 +1327,16 @@ function startPick(a, meta) {
   closeSheet();
   picking = { a, meta };
   document.body.classList.add('picking');
-  $('pbText').textContent = `${a.icon} '${meta.name}'${eulReul(meta.name)} 넣을 보관실을 고르세요`;
+  $('pbText').replaceChildren(el('small', null, '3/4 보관실 고르기'), el('b', null, `'${meta.name}'${eulReul(meta.name)} 어디에 둘까요?`));
   const row = $('pbRooms');
   row.replaceChildren();
   const list = rankRooms(a);
   const rec = list.find((x) => x.ok && x.free > 0);
   for (const x of list) {
     const usable = x.ok && x.free > 0;
-    const b = btn(x === rec ? 'rec' : usable ? '' : 'no', `${x === rec ? '★ 추천 · ' : ''}${roomLabel(x.s)} · ${x.free > 0 ? `빈 칸 ${x.free}` : '만실'}`, () => tryRoom(x.eid));
+    const b = btn(x === rec ? 'rec' : usable ? '' : 'no', null, () => tryRoom(x.eid));
+    if (x === rec) b.appendChild(el('em', null, '추천'));
+    b.append(el('span', null, roomLabel(x.s)), el('small', null, !x.ok ? '환경 다름' : x.free > 0 ? `빈 칸 ${x.free.toLocaleString('ko-KR')}` : '만실'));
     b.dataset.eid = x.eid;
     row.appendChild(b);
   }
@@ -1326,7 +1348,7 @@ function startPick(a, meta) {
 function tryRoom(eid) {
   const s = spaces.get(eid);
   const why = whyNot(picking.a, s.num);
-  if (why) { toast(`⛔ ${why}`); return; }
+  if (why) { toast(why); return; }
   openConfirm(eid);
 }
 function endPick() {
@@ -1353,14 +1375,16 @@ function openConfirm(eid) {
   cardMode = 'confirm';
   paintSpaces();
   const d = rooms[s.num];
-  $('cTag').textContent = '수장 확인';
+  $('cTag').textContent = '4/4 수장 확인';
   $('cName').textContent = roomLabel(s);
   $('cFloor').textContent = `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${ENV[d.env] || ''} · 지금 ${roomCount(s.num).toLocaleString('ko-KR')}점 보관 중`;
   const body = $('cBody');
-  body.replaceChildren(stepsBar(4));
-  const mini = el('div', 'mini-art');
-  mini.append(el('span', 'ic', a.icon), el('span', null, `'${meta.name}' · ${meta.researcher} 연구원`));
-  body.append(mini, el('div', 'env', `✅ ${ENV[a.env]}에 맞는 보관실 · 선반 빈 칸 ${freeSlots(s.num).toLocaleString('ko-KR')}개`));
+  body.replaceChildren();
+  const mini = el('div', 'cf-art');
+  const mt = el('div');
+  mt.append(el('b', null, `'${meta.name}'`), el('span', null, `${meta.researcher} 연구원 · ${a.name} · 약 ${a.weightKg} kg`));
+  mini.append(thumb(a), mt);
+  body.append(mini, el('div', 'cf-ok', `${ENV[a.env]}에 맞는 실 · 선반 빈 칸 ${freeSlots(s.num).toLocaleString('ko-KR')}개`));
   const err = el('div', 'env bad'); err.hidden = true;
   const back = btn('btn', '다른 보관실', () => { closeCard(); paintSpaces(); });
   const ok = btn('btn primary', '여기에 수장하기', () => deposit(eid, ok, err));
@@ -1519,7 +1543,7 @@ function showReveal(dep, eid) {
   const s2 = el('div'); s2.append(aud, el('span', null, '금일 수장'));
   stats.append(s1, s2);
   const mineBox = el('div', 'rv-mine');
-  mineBox.append(el('span', 'ic', a?.icon || '📦'));
+  mineBox.append(thumb(a));
   const mi = el('div');
   mi.append(el('b', null, `'${dep.name}'`), el('span', null, `${dep.researcher} 연구원 · ${kg(dep.kg)} · ${sl ? `선반 ${sl.tier}단` : '선반'}에 놓였어요`));
   mineBox.appendChild(mi);
@@ -1530,8 +1554,8 @@ function showReveal(dep, eid) {
   const btns = el('div', 'btn-row');
   btns.append(btn('btn', '건물 둘러보기', () => { closeReveal(); selectSpace(eid); focusRoom(eid); }));
   if (more > 0) btns.append(btn('btn primary', `다른 유물 수장 · ${more}회`, () => { closeReveal(); openPicker(); }));
-  card.append(el('div', 'rv-kick', '✨ 수장 완료'), el('h2', null, roomLabel(s)), el('div', 'sub', `${st?.name || ''} · ${ENV[rooms[s.num]?.env] || ''} · 실 번호 ${s.num}`),
-    mineBox, stats, capBar(s.num), chips, recentList(s.num, 3), btns, sloganEl('slogan small'));
+  card.append(el('div', 'rv-kick', '수장 완료'), el('h2', null, roomLabel(s)), el('div', 'sub', `${st?.name || ''} · ${ENV[rooms[s.num]?.env] || ''} · 실 번호 ${s.num}`),
+    mineBox, stats, capBar(s.num), chips, btns, sloganEl('slogan small'));
   $('reveal').replaceChildren(card);
   $('reveal').hidden = false;
   document.body.classList.add('reveal-open');
