@@ -600,6 +600,7 @@ function selectSpace(eid) {
   $('cFloor').textContent = `${st ? st.name + ' · ' : ''}${base.tagOnly ? '' : `${s.virtual ? '실 번호' : 'IFC 실 번호'} ${s.num} · `}${s.area.toFixed(1)} m²`;
   const body = $('cBody');
   body.replaceChildren();
+  $('card').classList.remove('tabbed');
   if (isStorage(s.num)) {
     // 12/10 채현: storage cards have two tabs — 실 정보 (live sensor + floor load) / 유물 정보 (what sits on the shelves)
     if (cardTabRoom !== eid) { cardTabRoom = eid; cardTab = 'room'; }
@@ -632,7 +633,9 @@ function selectSpace(eid) {
     mkTab('room', '실 정보');
     mkTab('art', '유물 정보');
     for (const [k, part] of Object.entries(parts)) part.hidden = k !== cardTab;
+    roomPart.className = 'tab-part'; artPart.className = 'tab-part';
     body.append(tabs, roomPart, artPart);
+    $('card').classList.add('tabbed'); // 12/10 채현: fixed card size, only the tab content scrolls
   } else if (!d.count) {
     body.appendChild(el('div', 'empty', describeRoom(s.name)));
   } else {
@@ -1381,6 +1384,7 @@ function openConfirm(eid) {
   cardMode = 'confirm';
   paintSpaces();
   const d = rooms[s.num];
+  $('card').classList.remove('tabbed');
   $('cTag').textContent = '4/4 수장 확인';
   $('cName').textContent = roomLabel(s);
   $('cFloor').textContent = `${storeys.find((x) => x.id === s.storeyId)?.name || ''} · ${ENV[d.env] || ''} · 지금 ${roomCount(s.num).toLocaleString('ko-KR')}점 보관 중`;
@@ -1518,10 +1522,10 @@ function stockRows(num) {
   return (stockCache[num] = rows);
 }
 const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-let artShown = { num: null, n: 0 };
+let artPage = { num: null, p: 0 };
 function artifactTable(num, total) {
-  const PAGE = 8, MORE = 20;
-  if (artShown.num !== num) artShown = { num, n: PAGE };
+  const PAGE = 8; // 12/10 채현: pages (쪽수) instead of growing the list
+  if (artPage.num !== num) artPage = { num, p: 0 };
   const box = el('div', 'art-info');
   const aud = live.rooms[num]?.count || 0;
   const grid = el('div', 'grid');
@@ -1540,11 +1544,13 @@ function artifactTable(num, total) {
   for (const h of ['유물', '연구원', '무게', '수장일자']) head.appendChild(el('th', null, h));
   tb.appendChild(el('thead')).appendChild(head);
   const tbody = tb.appendChild(el('tbody'));
-  const more = el('button', 'a-more');
-  more.type = 'button';
+  const pager = el('div', 'a-pager');
+  const pages = Math.max(1, Math.ceil(all.length / PAGE));
+  const go = (p) => { artPage.p = Math.max(0, Math.min(pages - 1, p)); draw(); };
   const draw = () => {
+    const cur = artPage.p = Math.min(artPage.p, pages - 1);
     tbody.replaceChildren();
-    for (const r of all.slice(0, artShown.n)) {
+    for (const r of all.slice(cur * PAGE, cur * PAGE + PAGE)) {
       const tr = el('tr', [r.today ? 'today' : '', r.mine ? 'mine' : ''].join(' ').trim() || null);
       const art = el('td', 'acell');
       const nm = el('b', null, r.name);
@@ -1554,17 +1560,25 @@ function artifactTable(num, total) {
       tr.append(art, el('td', null, r.who || '-'), el('td', 'num', r.kg != null ? kg(r.kg) : '-'), el('td', 'num', r.at ? ymd(r.at) : '-'));
       tbody.appendChild(tr);
     }
-    const left = all.length - artShown.n;
-    more.hidden = left <= 0;
-    more.textContent = `더보기 (${Math.min(MORE, left).toLocaleString('ko-KR')}개 더 · 남은 ${left.toLocaleString('ko-KR')}개)`;
+    // ‹ 1 … 4 5 [6] 7 8 … 82 ›
+    pager.replaceChildren();
+    pager.hidden = pages <= 1;
+    const pb = (label, p, cls, off) => { const x = el('button', cls, label); x.type = 'button'; x.disabled = !!off; x.addEventListener('click', () => go(p)); pager.appendChild(x); };
+    pb('‹', cur - 1, 'pg-arrow', cur === 0);
+    const lo = Math.max(0, Math.min(cur - 2, pages - 5)), hi = Math.min(pages - 1, lo + 4);
+    if (lo > 0) { pb('1', 0, 'pg'); if (lo > 1) pager.appendChild(el('span', 'pg-gap', '…')); }
+    for (let i = lo; i <= hi; i++) pb(String(i + 1), i, i === cur ? 'pg on' : 'pg');
+    if (hi < pages - 1) { if (hi < pages - 2) pager.appendChild(el('span', 'pg-gap', '…')); pb(String(pages), pages - 1, 'pg'); }
+    pb('›', cur + 1, 'pg-arrow', cur === pages - 1);
   };
-  more.addEventListener('click', () => { artShown.n += MORE; draw(); shiftView(); });
   draw();
   const wrap = el('div', 'a-wrap');
-  wrap.append(tb, more);
+  wrap.append(tb);
   box.appendChild(wrap);
+  box.appendChild(pager);
   return box;
 }
+
 function showReveal(dep, eid) {
   const s = spaces.get(eid);
   const st = storeys.find((x) => x.id === s.storeyId);

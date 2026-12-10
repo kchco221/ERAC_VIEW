@@ -476,3 +476,16 @@ body.clean .rv-mine{display:flex;align-items:center;gap:12px;border:1px solid va
 .a-table tr.today td.acell b{color:#e2550a}
 .a-more{display:block;width:100%;border:0;border-top:1px solid var(--line);background:#fafafa;font:inherit;font-size:12.5px;color:var(--ink);padding:9px 0;cursor:pointer}
 .a-more:hover{background:#f0f2f5}
+/* storage room card keeps one size on both tabs (12/10 채현); only the tab content scrolls */
+.card.tabbed{display:flex;flex-direction:column;height:66vh;overflow:hidden}
+.card.tabbed #cBody{flex:1;min-height:0;display:flex;flex-direction:column}
+.card.tabbed .tabs{flex:none}
+.card.tabbed .tab-part{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:4px}
+@media (min-width:820px){.card.tabbed{height:min(620px,calc(100vh - 120px))}}
+body.screen .card.tabbed{height:min(680px,calc(100vh - 40px))}
+/* 유물 정보 pages (12/10 채현: 쪽수) */
+.a-pager{display:flex;justify-content:center;align-items:center;gap:4px;margin-top:10px}
+.a-pager button{min-width:30px;height:30px;border:1px solid var(--line);background:#fff;border-radius:8px;font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer;padding:0 6px;font-variant-numeric:tabular-nums}
+.a-pager button.on{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+.a-pager button:disabled{opacity:.35;cursor:default}
+.a-pager .pg-gap{color:var(--quiet);font-size:12px;padding:0 2px}
