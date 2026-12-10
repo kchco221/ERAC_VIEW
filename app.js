@@ -22,10 +22,10 @@ if (CLEAN) document.body.classList.add('clean');   // reset / hide names / delet
 const ENV = { bone: '뼈보관실', inorganic: '무기물 보관실', organic: '유기물 보관실' };
 // recommended storage climate per room type: National Museum of Korea storage standard (이승은·노현숙, 박물관보존과학 7, 2006, Table 1 p.77)
 const CLIMATE = {
-  organic: { t: '20 ± 4 °C', rh: '50~60 %', why: '목기·서화·고서 기준' },
-  inorganic: { t: '20 ± 4 °C', rh: '40~50 %', why: '금속 40~50 %, 토기·석기·유리 40~60 % → 둘 다 맞는 범위' },
+  organic: { t: '20 ± 4 °C', rh: '50~60 %', t0: 20, rh0: [50, 60], why: '목기·서화·고서 기준' },
+  inorganic: { t: '20 ± 4 °C', rh: '40~50 %', t0: 20, rh0: [40, 50], why: '금속 40~50 %, 토기·석기·유리 40~60 % → 둘 다 맞는 범위' },
   // not in the Korean museum table: National Museum of Australia, skeletal remains safe at RH 40-60 %, 10-25 °C; we keep the middle
-  bone: { t: '20 ± 4 °C', rh: '45~55 %', why: '뼈는 유기물(콜라겐)+무기물 복합 재질이라 중간 범위 · 출처: 호주국립박물관 인골 보관 기준(RH 40~60 %, 10~25 °C)의 가운데', src: false },
+  bone: { t: '20 ± 4 °C', rh: '45~55 %', t0: 20, rh0: [45, 55], why: '뼈는 유기물(콜라겐)+무기물 복합 재질이라 중간 범위 · 출처: 호주국립박물관 인골 보관 기준(RH 40~60 %, 10~25 °C)의 가운데', src: false },
 };
 const CLIMATE_SRC = '국립중앙박물관 수장고 환경 기준 (박물관보존과학 7호, 2006, 표 1)';
 const ENV_WHY = { bone: '사람·동물 뼈는 2층 뼈보관실에 모아 체질인류학 분석실과 함께 써요', inorganic: '토기·석기·금속·유리 같은 무기물 유물은 3층 무기물 보관실에 보관해요', organic: '목재·종이 같은 유기물 유물은 2층 유기물시료보관실에 따로 보관해요' };
@@ -529,6 +529,42 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   else if (!hit) closeCard();
 });
 
+// 12/10 채현: room climate shown like a live sensor readout. Values drift a little inside the recommended range every few seconds.
+let climateTimer = null;
+const climateState = {};
+function liveClimate(c, num) {
+  clearInterval(climateTimer);
+  const rhMid = (c.rh0[0] + c.rh0[1]) / 2, rhHalf = (c.rh0[1] - c.rh0[0]) / 2;
+  const seed = [...String(num)].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+  const st = climateState[num] || (climateState[num] = { t: c.t0 - 0.6 + (seed % 13) / 10, rh: rhMid - 1.5 + (seed % 7) / 2 });
+  const wrap = el('div', 'sensor');
+  const head = el('div', 'sensor-head');
+  head.append(el('i', 'dot'), el('span', null, '실시간 센서'), el('span', 'sensor-time', ''));
+  const cell = (label, unit) => { const d = el('div', 'sensor-cell'); const v = el('b', null, ''); d.append(el('span', null, label), v, el('em', null, unit)); return [d, v]; };
+  const [tCell, tVal] = cell('온도', '°C');
+  const [hCell, hVal] = cell('습도', '%');
+  const row = el('div', 'sensor-row'); row.append(tCell, hCell);
+  const ok = el('span', 'sensor-ok', '권장 범위 안 · 정상');
+  wrap.append(head, row, ok);
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  const draw = () => {
+    tVal.textContent = st.t.toFixed(1); hVal.textContent = st.rh.toFixed(1);
+    const n = new Date();
+    head.lastChild.textContent = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}:${String(n.getSeconds()).padStart(2, '0')} 갱신`;
+    wrap.classList.remove('tick'); void wrap.offsetWidth; wrap.classList.add('tick');
+  };
+  const step = () => {
+    if (!wrap.isConnected) { clearInterval(climateTimer); return; }
+    // small random walk, pulled back to the middle so it never leaves the safe part of the range
+    st.t = clamp(st.t + (Math.random() - 0.5) * 0.3 + (c.t0 - st.t) * 0.08, c.t0 - 1.5, c.t0 + 1.5);
+    st.rh = clamp(st.rh + (Math.random() - 0.5) * 0.6 + (rhMid - st.rh) * 0.08, rhMid - rhHalf * 0.6, rhMid + rhHalf * 0.6);
+    draw();
+  };
+  draw();
+  climateTimer = setInterval(step, 3000);
+  return wrap;
+}
+
 function selectSpace(eid) {
   selected = eid;
   cardMode = 'room';
@@ -548,7 +584,8 @@ function selectSpace(eid) {
     const c = CLIMATE[base.env];
     const env = el('div', 'env climate');
     if (c) {
-      env.append(el('b', null, `권장 온도 ${c.t} · 습도 ${c.rh}`), el('small', null, `${c.why}${c.src === false ? '' : ` · 출처: ${CLIMATE_SRC}`}`));
+      env.classList.add('sensor-box');
+      env.append(liveClimate(c, s.num), el('small', null, `권장 온도 ${c.t} · 습도 ${c.rh} · ${c.why}${c.src === false ? '' : ` · 출처: ${CLIMATE_SRC}`}`));
     } else env.append(el('b', null, '권장 온습도: 공식 기준 확인 중'), el('small', null, '뼈(인골)는 국립중앙박물관 수장고 기준표에 항목이 없어 출처를 찾는 중이에요'));
     body.appendChild(env);
   }

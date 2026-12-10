@@ -374,3 +374,18 @@ body.screen .join-qr{display:flex;flex-direction:column;align-items:center;posit
 body.screen .join-qr img{height:min(30vh,300px);width:auto;display:block;margin-bottom:8px}
 body.screen .join-qr b{font-size:15px;color:var(--ink)}
 body.screen .join-qr span{font-size:13px;color:var(--quiet)}
+
+/* live climate sensor readout (12/10) */
+.env.climate.sensor-box{background:#fff;border:1px solid var(--line);color:var(--ink)}
+.sensor-head{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:#1a7f37}
+.sensor-head .dot{width:7px;height:7px;border-radius:50%;background:#22a447;animation:sensorPulse 1.6s infinite}
+.sensor-head .sensor-time{margin-left:auto;font-weight:400;color:var(--quiet);font-variant-numeric:tabular-nums}
+.sensor-row{display:flex;gap:8px;margin:6px 0 4px}
+.sensor-cell{flex:1;background:#f4f4f5;border-radius:8px;padding:6px 10px;display:flex;align-items:baseline;gap:4px}
+.sensor-cell span{font-size:11px;color:var(--quiet);margin-right:auto}
+.env.climate .sensor-cell b{display:inline;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;transition:color .4s}
+.sensor-cell em{font-style:normal;font-size:12px;color:var(--quiet)}
+.sensor.tick .sensor-cell b{animation:sensorTick .6s}
+.sensor-ok{display:inline-block;font-size:11px;color:#1a7f37}
+@keyframes sensorPulse{0%{box-shadow:0 0 0 0 rgba(34,164,71,.5)}70%{box-shadow:0 0 0 6px rgba(34,164,71,0)}100%{box-shadow:0 0 0 0 rgba(34,164,71,0)}}
+@keyframes sensorTick{0%{color:#1a7f37}100%{color:var(--ink)}}
