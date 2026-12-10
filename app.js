@@ -75,7 +75,10 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 // 12/10: no drawing while the loading screen covers the page, so a busy PC still connects to the shared store in time
-renderer.setAnimationLoop(() => { if (!$('loading').hidden) return; if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
+// 12/10 채현 "자동 회전 안 된다": OrbitControls turned a fixed angle per frame, so on the slow presenter PC the auto-turn
+// all but stopped; now it turns by elapsed time (autoRotateSpeed 1 = one turn a minute at any frame rate)
+let lastFrame = 0;
+renderer.setAnimationLoop((now) => { if (!$('loading').hidden) return; const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 1 / 60; lastFrame = now; if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(dt); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
@@ -1758,7 +1761,7 @@ function startScreen() {
   const qr = el('img'); qr.src = 'img/join-qr.png'; qr.alt = '참여 QR 코드';
   join.append(qr, el('b', null, '휴대폰 카메라로 찍고'), el('span', null, '유물을 수장해 보세요'));
   document.body.appendChild(join);
-  controls.autoRotateSpeed = 0.5;
+  controls.autoRotateSpeed = 1; // one turn per minute (time-based, see the animation loop)
   setSpin(spin);
   showFloor('all');
   modelRoot.updateMatrixWorld(true);
