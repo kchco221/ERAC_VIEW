@@ -532,14 +532,22 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   else if (!hit) closeCard();
 });
 
-// 12/10 채현: room climate shown like a live sensor readout. Values drift a little inside the recommended range every few seconds.
+// 12/10 채현: room climate shown like a live sensor readout, the same on every device.
+// No server: the value is a pure function of (room number, 3-second time slot), so every phone and the
+// presenter screen show the same numbers at the same moment (as long as their clocks are right).
+const CLIMATE_STEP = 3000;
 let climateTimer = null;
-const climateState = {};
-function liveClimate(c, num) {
-  clearInterval(climateTimer);
+const hash01 = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
+function climateAt(c, num, slot) {
   const rhMid = (c.rh0[0] + c.rh0[1]) / 2, rhHalf = (c.rh0[1] - c.rh0[0]) / 2;
-  const seed = [...String(num)].reduce((a, ch) => a + ch.charCodeAt(0), 0);
-  const st = climateState[num] || (climateState[num] = { t: c.t0 - 0.6 + (seed % 13) / 10, rh: rhMid - 1.5 + (seed % 7) / 2 });
+  const p1 = hash01(num + 'a') * 6.283, p2 = hash01(num + 'b') * 6.283, p3 = hash01(num + 'c') * 6.283, p4 = hash01(num + 'd') * 6.283;
+  // slow waves + a little per-slot jitter, all kept in the middle of the recommended range
+  const t = c.t0 + 0.8 * Math.sin(slot * 0.021 + p1) + 0.35 * Math.sin(slot * 0.13 + p2) + (hash01(`${num}t${slot}`) - 0.5) * 0.2;
+  const rh = rhMid + rhHalf * (0.35 * Math.sin(slot * 0.017 + p3) + 0.15 * Math.sin(slot * 0.11 + p4)) + (hash01(`${num}h${slot}`) - 0.5) * 0.4;
+  return { t, rh };
+}
+function liveClimate(c, num) {
+  clearTimeout(climateTimer);
   const wrap = el('div', 'sensor');
   const head = el('div', 'sensor-head');
   head.append(el('i', 'dot'), el('span', null, '실시간 센서'), el('span', 'sensor-time', ''));
@@ -549,22 +557,21 @@ function liveClimate(c, num) {
   const row = el('div', 'sensor-row'); row.append(tCell, hCell);
   const ok = el('span', 'sensor-ok', '권장 범위 안 · 정상');
   wrap.append(head, row, ok);
-  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-  const draw = () => {
-    tVal.textContent = st.t.toFixed(1); hVal.textContent = st.rh.toFixed(1);
-    const n = new Date();
+  const draw = (flash) => {
+    const slot = Math.floor(Date.now() / CLIMATE_STEP);
+    const v = climateAt(c, String(num), slot);
+    tVal.textContent = v.t.toFixed(1); hVal.textContent = v.rh.toFixed(1);
+    const n = new Date(slot * CLIMATE_STEP);
     head.lastChild.textContent = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}:${String(n.getSeconds()).padStart(2, '0')} 갱신`;
-    wrap.classList.remove('tick'); void wrap.offsetWidth; wrap.classList.add('tick');
+    if (flash) { wrap.classList.remove('tick'); void wrap.offsetWidth; wrap.classList.add('tick'); }
   };
-  const step = () => {
-    if (!wrap.isConnected) { clearInterval(climateTimer); return; }
-    // small random walk, pulled back to the middle so it never leaves the safe part of the range
-    st.t = clamp(st.t + (Math.random() - 0.5) * 0.3 + (c.t0 - st.t) * 0.08, c.t0 - 1.5, c.t0 + 1.5);
-    st.rh = clamp(st.rh + (Math.random() - 0.5) * 0.6 + (rhMid - st.rh) * 0.08, rhMid - rhHalf * 0.6, rhMid + rhHalf * 0.6);
-    draw();
+  const tick = () => {
+    if (!wrap.isConnected) return;
+    draw(true);
+    climateTimer = setTimeout(tick, CLIMATE_STEP - (Date.now() % CLIMATE_STEP) + 20); // fire right after the next 3-second boundary
   };
-  draw();
-  climateTimer = setInterval(step, 3000);
+  draw(false);
+  climateTimer = setTimeout(tick, CLIMATE_STEP - (Date.now() % CLIMATE_STEP) + 20);
   return wrap;
 }
 
