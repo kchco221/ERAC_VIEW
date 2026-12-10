@@ -585,7 +585,7 @@ function selectSpace(eid) {
     const env = el('div', 'env climate');
     if (c) {
       env.classList.add('sensor-box');
-      env.append(liveClimate(c, s.num), el('small', null, `권장 온도 ${c.t} · 습도 ${c.rh} · ${c.why}${c.src === false ? '' : ` · 출처: ${CLIMATE_SRC}`}`));
+      env.append(liveClimate(c, s.num)); // 12/10 채현: no range / source line under the readout
     } else env.append(el('b', null, '권장 온습도: 공식 기준 확인 중'), el('small', null, '뼈(인골)는 국립중앙박물관 수장고 기준표에 항목이 없어 출처를 찾는 중이에요'));
     body.appendChild(env);
   }
