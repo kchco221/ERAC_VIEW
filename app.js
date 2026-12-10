@@ -887,8 +887,40 @@ function readArtifactMeshes(buf) {
     geo.setAttribute('position', new THREE.BufferAttribute(acc(prim.attributes.POSITION), 3));
     geo.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
     geo.computeVertexNormals();
-    artGeo[node.extras.type] = { geo, size: node.extras.size };
+    artGeo[node.extras.type] = { geo, lo: clusterLow(geo, 7), size: node.extras.size };
   }
+}
+// 12/10 lag on the presenter PC: ~10,000 shelf artifacts × up to 3,000 triangles each was ~19 M triangles a frame.
+// They are a few pixels big there, so the shelves draw a coarse copy (vertices snapped to an n×n×n grid, ~100-200 triangles);
+// the audience's own deposits keep the full shape.
+function clusterLow(geo, n) {
+  geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox;
+  const pos = geo.attributes.position, idx = geo.index.array;
+  const cell = new Map(), sum = [], ids = new Int32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const c = [0, 1, 2].map((a) => Math.min(n - 1, Math.floor(((pos.getComponent(i, a) - min.getComponent(a)) / Math.max(1e-6, max.getComponent(a) - min.getComponent(a))) * n)));
+    const key = (c[0] * n + c[1]) * n + c[2];
+    let id = cell.get(key);
+    if (id === undefined) { id = sum.length; cell.set(key, id); sum.push([0, 0, 0, 0]); }
+    const s = sum[id]; s[0] += pos.getX(i); s[1] += pos.getY(i); s[2] += pos.getZ(i); s[3]++;
+    ids[i] = id;
+  }
+  const out = [], seen = new Set();
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = ids[idx[t]], b = ids[idx[t + 1]], c = ids[idx[t + 2]];
+    if (a === b || b === c || a === c) continue;
+    const k = [a, b, c].sort((x, y) => x - y).join(',');
+    if (seen.has(k)) continue;
+    seen.add(k); out.push(a, b, c);
+  }
+  const p = new Float32Array(sum.length * 3);
+  sum.forEach((s, i) => { p[i * 3] = s[0] / s[3]; p[i * 3 + 1] = s[1] / s[3]; p[i * 3 + 2] = s[2] / s[3]; });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  g.setIndex(out);
+  g.computeVertexNormals();
+  return g;
 }
 const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); // fallback, bottom-centred like the family meshes
 const storeyOfY = (y) => storeys.reduce((b, s) => (y >= s.elevation - 0.3 ? s : b), storeys[0]);
@@ -906,7 +938,7 @@ function drawPlaced() {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (const g of groups.values()) {
     const shape = artGeo[g.type];
-    const im = new THREE.InstancedMesh(shape?.geo || unitBox, catMat(g.cat), g.list.length);
+    const im = new THREE.InstancedMesh(shape?.lo || shape?.geo || unitBox, catMat(g.cat), g.list.length);
     g.list.forEach((a, i) => {
       const d = [a.mx[0] - a.mn[0], a.mx[1] - a.mn[1], a.mx[2] - a.mn[2]];
       const pos = new THREE.Vector3((a.mn[0] + a.mx[0]) / 2, a.mn[1], (a.mn[2] + a.mx[2]) / 2);
