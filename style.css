@@ -468,3 +468,11 @@ body.clean .rv-mine{display:flex;align-items:center;gap:12px;border:1px solid va
 .r-table tfoot td{position:sticky;bottom:0;background:#f4f4f5;font-weight:700;border-top:1px solid var(--line);padding:6px 8px;white-space:nowrap}
 .r-table tfoot td.num{color:var(--ink)}
 .art-info + .roster{margin-top:16px}
+/* 유물 정보: one row per artifact + 더보기 (12/10 채현, 엑셀 예시) */
+.a-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.a-table td.num{text-align:right}
+.a-table th:nth-child(3),.a-table th:nth-child(4){text-align:right}
+.a-table tr.today td{background:#fff7f0}
+.a-table tr.today td.acell b{color:#e2550a}
+.a-more{display:block;width:100%;border:0;border-top:1px solid var(--line);background:#fafafa;font:inherit;font-size:12.5px;color:var(--ink);padding:9px 0;cursor:pointer}
+.a-more:hover{background:#f0f2f5}

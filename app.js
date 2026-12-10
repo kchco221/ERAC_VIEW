@@ -616,7 +616,6 @@ function selectSpace(eid) {
       roomPart.appendChild(structureSection(d.zone, s, d));
     } else if (slotsByRoom.has(s.num)) roomPart.appendChild(capBar(s.num));
     artPart.appendChild(artifactTable(s.num, d.count));
-    artPart.appendChild(roomRoster(s.num));
     const tabs = el('div', 'tabs');
     const parts = { room: roomPart, art: artPart };
     const mkTab = (key, label) => {
@@ -1494,89 +1493,76 @@ function recentList(num, n = 4) {
   }
   return box;
 }
-// what is in this room: every audience artifact (name, researcher, shelf slot, time; hidden names left out)
-// and the artifacts already placed in the Revit model, counted per type
-function roomRoster(num) {
-  const box = el('div', 'roster');
-  const deps = visibleDeposits(num).filter((d) => !d.hidden).reverse();
-  const hiddenN = visibleDeposits(num).length - deps.length;
-  box.appendChild(el('div', 'r-cap', `금일 수장 유물 ${deps.length}점${hiddenN ? ` · 가려진 ${hiddenN}점 제외` : ''}`));
-  if (!deps.length) box.appendChild(el('div', 'r-empty', '아직 없어요'));
-  // 12/9 채현: a proper table — which artifact, who looks after it, where it sits, when it came in
-  if (deps.length) {
-    const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })}`; };
-    const wrap = el('div', 'r-list');
-    const tb = el('table', 'r-table');
-    const head = el('tr');
-    for (const h of ['유물', '관리 연구원', '위치', '입고']) head.appendChild(el('th', null, h));
-    tb.appendChild(el('thead')).appendChild(head);
-    const body = tb.appendChild(el('tbody'));
-    for (const d of deps) {
-      const a = artifactByCode(d.code);
-      const sl = slotsByRoom.get(num)?.[d.slot];
-      const tr = el('tr', d.dev === myId() ? 'mine' : null);
-      const art = el('td', 'acell');
-      art.append(el('b', null, `${a?.icon || '📦'} ${d.name}`), el('small', null, `${a?.name || d.code}${d.kg != null ? ` · ${kg(d.kg)}` : ''}`));
-      tr.append(art, el('td', null, d.researcher), el('td', 'num', `${sl ? `${sl.tier}단 ` : ''}${d.slot + 1}번`), el('td', 'num', d.at ? when(d.at) : '-'));
-      body.appendChild(tr);
-    }
-    wrap.appendChild(tb);
-    box.appendChild(wrap);
-  }
-  return box;
+// 12/10 채현 (엑셀 예시): "유물 정보" = one row per artifact — 유물 / 연구원 / 무게 / 수장일자, a few rows then 더보기.
+// Today's audience deposits come first (real name, researcher, weight, date). The starting stock on the shelves has no
+// record of its own, so each piece gets a stable sample record (same on every device): researcher from a sample list,
+// weight = the family's weight ± 20 %, date between 2024-03 and yesterday.
+const SAMPLE_RESEARCHERS = ['김서연', '이도윤', '박지우', '최민준', '정하은', '강예준', '조수아', '윤시우', '장유진', '임건우'];
+const stockCache = {};
+function stockRows(num) {
+  if (stockCache[num]) return stockCache[num];
+  const unitOf = {};
+  for (const a of artifacts) unitOf[a.model] = a.weightKg;
+  const t0 = Date.UTC(2024, 2, 1), t1 = Date.UTC(2026, 11, 9);
+  const rows = (collection?.placed || []).filter((a) => a.room === num).map((a, i) => {
+    const key = `${num}#${i}`;
+    const base = unitOf[a.type] ?? loading.unitKg[a.cat] ?? loading.defaultKg;
+    return {
+      name: a.name, cat: a.cat,
+      who: SAMPLE_RESEARCHERS[Math.floor(hash01(key + 'r') * SAMPLE_RESEARCHERS.length)],
+      kg: Math.max(0.1, Math.round(base * (0.8 + hash01(key + 'k') * 0.4) * 10) / 10),
+      at: t0 + Math.floor(hash01(key + 'd') * (t1 - t0) / 86400000) * 86400000,
+    };
+  });
+  rows.sort((x, y) => y.at - x.at);
+  return (stockCache[num] = rows);
 }
-// 12/10 채현: "유물 정보" — the artifacts already on this room's shelves, one row per kind:
-// material class, how many, which shelf boards they sit on, weight each and in total (data/loading.json)
-const placedTableCache = {};
-function placedRows(num) {
-  if (placedTableCache[num]) return placedTableCache[num];
-  const rows = new Map();
-  for (const a of collection?.placed || []) {
-    if (a.room !== num) continue;
-    const r = rows.get(a.name) || rows.set(a.name, { name: a.name, cat: a.cat, n: 0, tiers: new Set() }).get(a.name);
-    r.n++;
-    const sh = shelfAt({ x: (a.mn[0] + a.mx[0]) / 2, y: a.mn[1] + 0.02, z: (a.mn[2] + a.mx[2]) / 2 });
-    if (sh?.tiers) { let t = 0; sh.tiers.forEach((h, i) => { if (h <= a.mn[1] + 0.05) t = i + 1; }); if (t) r.tiers.add(t); }
-  }
-  return (placedTableCache[num] = [...rows.values()].sort((x, y) => y.n - x.n));
-}
+const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+let artShown = { num: null, n: 0 };
 function artifactTable(num, total) {
+  const PAGE = 8, MORE = 20;
+  if (artShown.num !== num) artShown = { num, n: PAGE };
   const box = el('div', 'art-info');
-  const rows = placedRows(num);
   const aud = live.rooms[num]?.count || 0;
   const grid = el('div', 'grid');
   const cell = (label, value) => { const b = el('div', 'box'); b.append(el('div', 'l', label), el('div', 'n', value)); grid.appendChild(b); };
   cell('보관 유물', `${(total || 0).toLocaleString('ko-KR')}점`);
   cell('금일 수장', `${aud.toLocaleString('ko-KR')}점`);
   box.appendChild(grid);
-  box.appendChild(el('div', 'r-cap', `배치된 유물 ${rows.length}종 · ${rows.reduce((t, r) => t + r.n, 0).toLocaleString('ko-KR')}점`));
-  if (!rows.length) { box.appendChild(el('div', 'r-empty', '선반에 놓인 유물이 없어요')); return box; }
-  const wrap = el('div', 'r-list');
-  const tb = el('table', 'r-table');
+  const deps = visibleDeposits(num).slice().reverse().map((d) => ({
+    name: d.hidden ? '(가려진 이름)' : d.name, sub: artifactByCode(d.code)?.name, cat: artifactByCode(d.code)?.cat,
+    who: d.hidden ? '-' : d.researcher, kg: d.kg, at: d.at, today: true, mine: d.dev === myId(),
+  }));
+  const all = deps.concat(stockRows(num));
+  if (!all.length) { box.appendChild(el('div', 'r-empty', '아직 보관된 유물이 없어요')); return box; }
+  const tb = el('table', 'r-table a-table');
   const head = el('tr');
-  for (const h of ['유물', '수량', '선반', '1점', '합계']) head.appendChild(el('th', null, h));
+  for (const h of ['유물', '연구원', '무게', '수장일자']) head.appendChild(el('th', null, h));
   tb.appendChild(el('thead')).appendChild(head);
   const tbody = tb.appendChild(el('tbody'));
-  let sumN = 0, sumKg = 0;
-  for (const r of rows) {
-    const unit = loading.unitKg[r.cat] ?? loading.defaultKg;
-    const tr = el('tr');
-    const art = el('td', 'acell');
-    const nm = el('b', null, r.name);
-    if (catColor[r.cat]) { const dot = el('i', 'cat-dot'); dot.style.background = catColor[r.cat]; nm.prepend(dot); }
-    art.append(nm, el('small', null, r.cat || '-'));
-    const t = [...r.tiers].sort((x, y) => x - y);
-    tr.append(art, el('td', 'num', `${r.n.toLocaleString('ko-KR')}점`), el('td', 'num', t.length ? (t.length > 1 ? `${t[0]}–${t[t.length - 1]}단` : `${t[0]}단`) : '-'),
-      el('td', 'num', kg(unit)), el('td', 'num', kg(unit * r.n)));
-    tbody.appendChild(tr);
-    sumN += r.n; sumKg += unit * r.n;
-  }
-  const ft = el('tr', 'sum');
-  ft.append(el('td', null, '합계'), el('td', 'num', `${sumN.toLocaleString('ko-KR')}점`), el('td'), el('td'), el('td', 'num', kg(sumKg)));
-  tb.appendChild(el('tfoot')).appendChild(ft);
-  wrap.appendChild(tb);
+  const more = el('button', 'a-more');
+  more.type = 'button';
+  const draw = () => {
+    tbody.replaceChildren();
+    for (const r of all.slice(0, artShown.n)) {
+      const tr = el('tr', [r.today ? 'today' : '', r.mine ? 'mine' : ''].join(' ').trim() || null);
+      const art = el('td', 'acell');
+      const nm = el('b', null, r.name);
+      if (catColor[r.cat]) { const dot = el('i', 'cat-dot'); dot.style.background = catColor[r.cat]; nm.prepend(dot); }
+      art.appendChild(nm);
+      if (r.sub) art.appendChild(el('small', null, r.sub));
+      tr.append(art, el('td', null, r.who || '-'), el('td', 'num', r.kg != null ? kg(r.kg) : '-'), el('td', 'num', r.at ? ymd(r.at) : '-'));
+      tbody.appendChild(tr);
+    }
+    const left = all.length - artShown.n;
+    more.hidden = left <= 0;
+    more.textContent = `더보기 (${Math.min(MORE, left).toLocaleString('ko-KR')}개 더 · 남은 ${left.toLocaleString('ko-KR')}개)`;
+  };
+  more.addEventListener('click', () => { artShown.n += MORE; draw(); shiftView(); });
+  draw();
+  const wrap = el('div', 'a-wrap');
+  wrap.append(tb, more);
   box.appendChild(wrap);
-  box.appendChild(el('div', 'cap-src', '무게: 재질별 1점 평균 가정값(data/loading.json)'));
   return box;
 }
 function showReveal(dep, eid) {
