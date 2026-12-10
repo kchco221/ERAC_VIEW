@@ -1768,7 +1768,6 @@ function startScreen() {
   const join = el('div', 'join-qr');
   const qr = el('img'); qr.src = 'img/join-qr.png'; qr.alt = '참여 QR 코드';
   join.append(qr, el('b', null, '휴대폰 카메라로 찍고'), el('span', null, '유물을 수장해 보세요'));
-<<<<<<< HEAD
   // 12/11 채현: two icons beside the QR (?sc only) — ▶ plays the how-to tour again, 🖼 shows the 4-step image again
   if (SC) {
     const corner = el('div', 'sc-corner');
@@ -1779,11 +1778,7 @@ function startScreen() {
     corner.append(join, tools);
     document.body.appendChild(corner);
   } else document.body.appendChild(join);
-  controls.autoRotateSpeed = 0.5;
-=======
-  document.body.appendChild(join);
   controls.autoRotateSpeed = 1; // one turn per minute (time-based, see the animation loop)
->>>>>>> origin/main
   setSpin(spin);
   showFloor('all');
   modelRoot.updateMatrixWorld(true);
