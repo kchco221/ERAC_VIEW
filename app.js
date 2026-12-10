@@ -535,9 +535,9 @@ function selectSpace(eid) {
   const lv = live.rooms[s.num];
   const d = { ...base, count: roomCount(s.num) };
   $('cTag').textContent = isStorage(s.num) ? `수장고 · ${ENV[base.env] || ''}` : '선택한 실 · IfcSpace';
-  $('cNote').textContent = '※ 프로토타입 · 기존 유물 수치는 가상 값입니다'; $('cNote').hidden = false;
+  $('cNote').hidden = true; // 12/10 채현: no prototype / made-up-numbers note
   $('cName').textContent = s.name;
-  $('cFloor').textContent = `${st ? st.name + ' · ' : ''}${s.virtual ? '실 번호' : 'IFC 실 번호'} ${s.num} · ${s.area.toFixed(1)} m²${s.virtual ? ' · 선반 위치로 만든 임시 범위' : ''}`;
+  $('cFloor').textContent = `${st ? st.name + ' · ' : ''}${s.virtual ? '실 번호' : 'IFC 실 번호'} ${s.num} · ${s.area.toFixed(1)} m²`;
   const body = $('cBody');
   body.replaceChildren();
   if (isStorage(s.num)) {
@@ -624,7 +624,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
   const chips = el('div', 'rho-chips');
   rhoRow.appendChild(chips);
   sec.append(gaugeBox, rhoRow);
-  sec.appendChild(el('div', 'note', `구역 ${zoneKey} · 수용하중: Robot 해석 · 면적: IFC 실 형상 · 유물 무게·선반 자중은 가정값${L.temp ? ` · 이 구역 최종 철근비 미정, ${L.rho}%로 가정` : ''}`));
+  sec.appendChild(el('div', 'note', `구역 ${zoneKey} · 수용하중: Robot 해석 · 면적: IFC 실 형상`));
 
   const draw = (i) => {
     chips.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === i));
@@ -1406,7 +1406,7 @@ function capBar(num) {
   top.append(el('span', null, c.capKg ? `허용하중 ${kg(c.capKg)} 중` : '적재 무게'), el('b', null, c.capKg ? `${kg(c.usedKg)} · ${c.pct.toFixed(1)}%` : `${kg(c.usedKg)} (구조 구역 없음)`));
   const bar = el('div', 'cap-bar'); const fill = el('i'); fill.style.width = `${c.pct}%`; bar.appendChild(fill);
   box.append(top, bar);
-  if (c.capKg) box.appendChild(el('div', 'cap-src', `선반 자중 ${kg(c.furnKg)} + 기존 유물 ${kg(c.baseKg)}${c.addKg ? ` + 청중 ${kg(c.addKg)}` : ''} · Robot 구역 ${c.zone} (${c.q} kPa, ρ ${c.rho}%${c.temp ? ' 가정' : ''}) × ${Math.round(c.area)} m²`));
+  if (c.capKg) box.appendChild(el('div', 'cap-src', `선반 자중 ${kg(c.furnKg)} + 기존 유물 ${kg(c.baseKg)}${c.addKg ? ` + 청중 ${kg(c.addKg)}` : ''} · Robot 구역 ${c.zone} (${c.q} kPa, ρ ${c.rho}%) × ${Math.round(c.area)} m²`));
   if (c.addKg) box.appendChild(el('div', 'cap-add', `오늘 청중이 +${kg(c.addKg)} 수장`));
   return box;
 }

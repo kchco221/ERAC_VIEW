@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>출토유물분석연구센터 3D 건물 지도</title>
 <meta name="description" content="BIM(IFC) 모델 기반 실별 유물 보관 현황 웹 뷰어">
-<link rel="stylesheet" href="style.css?v=12101100">
+<link rel="stylesheet" href="style.css?v=12101120">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
 </script>
@@ -64,7 +64,7 @@ if (!new URLSearchParams(location.search).has('classic')) document.body.classLis
   <h2 id="cName"></h2>
   <div id="cFloor" class="sub"></div>
   <div id="cBody"></div>
-  <div id="cNote" class="note">※ 프로토타입 · 유물 수치는 가상 값입니다</div>
+  <div id="cNote" class="note" hidden></div>
 </section>
 
 <div id="guide" class="guide" hidden>
@@ -81,6 +81,6 @@ if (!new URLSearchParams(location.search).has('classic')) document.body.classLis
   <p id="loadMsg">BIM 모델 불러오는 중…</p>
 </div>
 
-<script type="module" src="app.js?v=12101100"></script>
+<script type="module" src="app.js?v=12101120"></script>
 </body>
 </html>
