@@ -82,7 +82,10 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 // 12/10: no drawing while the loading screen covers the page, so a busy PC still connects to the shared store in time
-renderer.setAnimationLoop(() => { if (!$('loading').hidden) return; if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
+// 12/10 채현 "자동 회전 안 된다": OrbitControls turned a fixed angle per frame, so on the slow presenter PC the auto-turn
+// all but stopped; now it turns by elapsed time (autoRotateSpeed 1 = one turn a minute at any frame rate)
+let lastFrame = 0;
+renderer.setAnimationLoop((now) => { if (!$('loading').hidden) return; const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 1 / 60; lastFrame = now; if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(dt); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
@@ -418,7 +421,8 @@ function frameFloor(key) {
   if (key === 'all') return fitCamera(modelRoot, undefined, START_DIR, 0.95);
   const box = new THREE.Box3();
   for (const s of spaces.values()) if (String(s.storeyId) === key) { s.mesh.geometry.computeBoundingBox(); box.union(s.mesh.geometry.boundingBox.clone().applyMatrix4(s.mesh.matrixWorld)); }
-  if (!box.isEmpty()) fitCamera(null, box, new THREE.Vector3(0.55, 1.5, 0.8), 0.8);
+  // 12/10 채현: every floor looks from the same side as 전체 (START_DIR), only steeper (~57°) so the rooms stay visible
+  if (!box.isEmpty()) fitCamera(null, box, new THREE.Vector3(START_DIR.x, Math.hypot(START_DIR.x, START_DIR.z) * 1.55, START_DIR.z), 0.8);
 }
 let modelRoot = null;
 function showFloor(key) {
@@ -1764,6 +1768,7 @@ function startScreen() {
   const join = el('div', 'join-qr');
   const qr = el('img'); qr.src = 'img/join-qr.png'; qr.alt = '참여 QR 코드';
   join.append(qr, el('b', null, '휴대폰 카메라로 찍고'), el('span', null, '유물을 수장해 보세요'));
+<<<<<<< HEAD
   // 12/11 채현: two icons beside the QR (?sc only) — ▶ plays the how-to tour again, 🖼 shows the 4-step image again
   if (SC) {
     const corner = el('div', 'sc-corner');
@@ -1775,6 +1780,10 @@ function startScreen() {
     document.body.appendChild(corner);
   } else document.body.appendChild(join);
   controls.autoRotateSpeed = 0.5;
+=======
+  document.body.appendChild(join);
+  controls.autoRotateSpeed = 1; // one turn per minute (time-based, see the animation loop)
+>>>>>>> origin/main
   setSpin(spin);
   showFloor('all');
   modelRoot.updateMatrixWorld(true);
