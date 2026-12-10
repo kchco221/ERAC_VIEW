@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js?v=12082345';
+import { createStore, LIMITS } from './store.js?v=12102330';
 
 const MODEL_URL = 'model/building.glb.gz?v=1210chair'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -74,7 +74,8 @@ function resize() {
   renderer.setSize(host.clientWidth, host.clientHeight);
 }
 window.addEventListener('resize', resize);
-renderer.setAnimationLoop(() => { if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
+// 12/10: no drawing while the loading screen covers the page, so a busy PC still connects to the shared store in time
+renderer.setAnimationLoop(() => { if (!$('loading').hidden) return; if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
@@ -318,7 +319,7 @@ function addRoomLabels() {
   for (const list of byKey.values()) {
     const big = list.filter((s) => s.area >= 8);
     const tagged = big.length > 1 ? big : [list.reduce((m, s) => (s.area > m.area ? s : m))];
-    for (const s of tagged) s.mesh.add(makeLabel(tagged.length > 1 ? `${s.name} ${shortNum(s.num)}` : s.name, s.mesh.geometry, !isStorage(s.num)));
+    for (const s of tagged) { s.label = makeLabel(tagged.length > 1 ? `${s.name} ${shortNum(s.num)}` : s.name, s.mesh.geometry, !isStorage(s.num)); s.mesh.add(s.label); }
   }
 }
 // room name tags (12/8 채현: a little smaller, and on every room, not only the artifact rooms).
@@ -329,10 +330,15 @@ function makeLabel(text, geo, minor = false) {
   const font = `${minor ? 600 : 700} 44px -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
   ctx.font = font;
   c.width = Math.ceil(ctx.measureText(text).width) + 40; c.height = 72;
-  ctx.font = font;
-  ctx.fillStyle = minor ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.94)';
-  ctx.beginPath(); ctx.roundRect(0, 0, c.width, c.height, 36); ctx.fill();
-  ctx.fillStyle = minor ? '#5b6472' : '#1d2530'; ctx.textBaseline = 'middle'; ctx.fillText(text, 20, 38);
+  // 12/10 채현: the room chosen while storing gets an orange tag (paint(true)); paint(false) puts it back
+  const paint = (on) => {
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.font = font;
+    ctx.fillStyle = on ? '#ff6a13' : minor ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.94)';
+    ctx.beginPath(); ctx.roundRect(0, 0, c.width, c.height, 36); ctx.fill();
+    ctx.fillStyle = on ? '#fff' : minor ? '#5b6472' : '#1d2530'; ctx.textBaseline = 'middle'; ctx.fillText(text, 20, 38);
+  };
+  paint(false);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
@@ -343,6 +349,7 @@ function makeLabel(text, geo, minor = false) {
   sp.position.set(ctr.x, b.max.y + 0.3, ctr.z);
   sp.renderOrder = minor ? 9 : 10;
   sp.userData.label = true;
+  sp.userData.paint = (on) => { if (sp.userData.on === on) return; sp.userData.on = on; paint(on); tex.needsUpdate = true; sp.renderOrder = on ? 11 : minor ? 9 : 10; };
   return sp;
 }
 
@@ -577,6 +584,7 @@ function liveClimate(c, num) {
   return wrap;
 }
 
+let cardTab = 'room', cardTabRoom = null;
 function selectSpace(eid) {
   selected = eid;
   cardMode = 'room';
@@ -593,63 +601,50 @@ function selectSpace(eid) {
   const body = $('cBody');
   body.replaceChildren();
   if (isStorage(s.num)) {
+    // 12/10 채현: storage cards have two tabs — 실 정보 (live sensor + floor load) / 유물 정보 (what sits on the shelves)
+    if (cardTabRoom !== eid) { cardTabRoom = eid; cardTab = 'room'; }
+    const roomPart = el('div'), artPart = el('div');
     const c = CLIMATE[base.env];
     const env = el('div', 'env climate');
     if (c) {
       env.classList.add('sensor-box');
-      env.append(liveClimate(c, s.num)); // 12/10 채현: no range / source line under the readout
+      env.append(liveClimate(c, s.num));
     } else env.append(el('b', null, '권장 온습도: 공식 기준 확인 중'), el('small', null, '뼈(인골)는 국립중앙박물관 수장고 기준표에 항목이 없어 출처를 찾는 중이에요'));
-    body.appendChild(env);
-  }
-  if (!d.count) {
-    const p = document.createElement('div');
-    p.className = 'empty';
-    p.textContent = isStorage(s.num) ? '아직 이 보관실에 수장된 유물이 없어요. 유물을 골라 넣어보세요!' : describeRoom(s.name);
-    body.appendChild(p);
-  } else {
-    const grid = document.createElement('div');
-    grid.className = 'grid';
-    const box = (label, value, cls) => {
-      const b = document.createElement('div'); b.className = 'box';
-      const l = document.createElement('div'); l.className = 'l'; l.textContent = label;
-      const v = document.createElement('div'); v.className = cls; v.textContent = value;
-      b.append(l, v); grid.appendChild(b);
-    };
-    box('보관 유물', `${d.count.toLocaleString('ko-KR')}점`, 'n');
-    if (d.capacity) box('수장률', `${Math.round((d.count / d.capacity) * 100)}%`, 'n');
-    body.appendChild(grid);
-    if (d.items?.length && !isStorage(s.num)) {
-      const chips = document.createElement('div'); chips.className = 'chips';
-      for (const [n, c] of d.items) { const sp = document.createElement('span'); sp.textContent = `${n} ${c.toLocaleString('ko-KR')}`; if (catColor[n]) sp.style.borderColor = catColor[n]; chips.appendChild(sp); }
-      for (const [code, c] of Object.entries(lv?.items || {})) {
-        const a = artifactByCode(code); if (!a) continue;
-        const sp = document.createElement('span'); sp.className = 'new'; sp.textContent = `${a.icon} ${a.name} ${c}`; chips.appendChild(sp);
-      }
-      body.appendChild(chips);
-    }
-  }
-  if (isStorage(s.num)) body.appendChild(roomExtras(s.num));
-  // storage rooms with a structural result get two tabs: 유물 / 구조 — keeps the card short on phones
-  if (d.zone && structure?.zones?.[d.zone]) {
-    const artifactPart = document.createElement('div');
-    artifactPart.append(...body.childNodes);
-    const structPart = structureSection(d.zone, s, d);
-    structPart.hidden = true;
-    const tabs = document.createElement('div');
-    tabs.className = 'tabs';
-    const mkTab = (label, show, on) => {
-      const t = document.createElement('button');
-      t.type = 'button'; t.textContent = label; if (on) t.classList.add('on');
+    roomPart.appendChild(env);
+    if (d.zone && structure?.zones?.[d.zone]) {
+      roomPart.appendChild(el('div', 'part-cap', '적재 하중'));
+      roomPart.appendChild(structureSection(d.zone, s, d));
+    } else if (slotsByRoom.has(s.num)) roomPart.appendChild(capBar(s.num));
+    artPart.appendChild(artifactTable(s.num, d.count));
+    artPart.appendChild(roomRoster(s.num));
+    const tabs = el('div', 'tabs');
+    const parts = { room: roomPart, art: artPart };
+    const mkTab = (key, label) => {
+      const t = el('button', key === cardTab ? 'on' : null, label);
+      t.type = 'button';
       t.addEventListener('click', () => {
+        cardTab = key;
         tabs.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === t));
-        artifactPart.hidden = show !== artifactPart; structPart.hidden = show !== structPart;
+        for (const [k, part] of Object.entries(parts)) part.hidden = k !== key;
         shiftView();
       });
       tabs.appendChild(t);
     };
-    mkTab('유물 보관', artifactPart, true);
-    mkTab('적재 하중', structPart, false);
-    body.append(tabs, artifactPart, structPart);
+    mkTab('room', '실 정보');
+    mkTab('art', '유물 정보');
+    for (const [k, part] of Object.entries(parts)) part.hidden = k !== cardTab;
+    body.append(tabs, roomPart, artPart);
+  } else if (!d.count) {
+    body.appendChild(el('div', 'empty', describeRoom(s.name)));
+  } else {
+    const grid = el('div', 'grid');
+    const b = el('div', 'box'); b.append(el('div', 'l', '보관 유물'), el('div', 'n', `${d.count.toLocaleString('ko-KR')}점`)); grid.appendChild(b);
+    body.appendChild(grid);
+    if (d.items?.length) {
+      const chips = el('div', 'chips');
+      for (const [n, c] of d.items) { const sp = el('span', null, `${n} ${c.toLocaleString('ko-KR')}`); if (catColor[n]) sp.style.borderColor = catColor[n]; chips.appendChild(sp); }
+      body.appendChild(chips);
+    }
   }
   $('card').hidden = false;
   document.body.classList.add('card-open');
@@ -1351,7 +1346,15 @@ function tryRoom(eid) {
   if (why) { toast(why); return; }
   openConfirm(eid);
 }
+let litLabel = null;
+function lightLabel(eid) {
+  const sp = eid != null ? spaces.get(eid)?.label : null;
+  if (litLabel && litLabel !== sp) litLabel.userData.paint(false);
+  sp?.userData.paint(true);
+  litLabel = sp || null;
+}
 function endPick() {
+  lightLabel(null);
   picking = null;
   document.body.classList.remove('picking');
   $('pickBar').hidden = true;
@@ -1372,6 +1375,7 @@ function openConfirm(eid) {
   }
   if (!isSpaceVisible(eid) || currentFloor !== String(s.storeyId)) showFloor(String(s.storeyId));
   selected = eid;
+  lightLabel(eid);
   cardMode = 'confirm';
   paintSpaces();
   const d = rooms[s.num];
@@ -1487,13 +1491,6 @@ function recentList(num, n = 4) {
   }
   return box;
 }
-// extra block in the room card: shelf capacity + the newest named artifacts
-function roomExtras(num) {
-  const box = el('div');
-  if (slotsByRoom.has(num)) box.appendChild(capBar(num));
-  box.appendChild(roomRoster(num));
-  return box;
-}
 // what is in this room: every audience artifact (name, researcher, shelf slot, time; hidden names left out)
 // and the artifacts already placed in the Revit model, counted per type
 function roomRoster(num) {
@@ -1523,12 +1520,60 @@ function roomRoster(num) {
     wrap.appendChild(tb);
     box.appendChild(wrap);
   }
-  const types = Object.entries(placedTypes[num] || {}).sort((x, y) => y[1] - x[1]);
-  if (types.length) {
-    const chips = el('div', 'chips');
-    for (const [n, c] of types) chips.appendChild(el('span', null, `${n} ${c.toLocaleString('ko-KR')}`));
-    box.appendChild(chips);
+  return box;
+}
+// 12/10 채현: "유물 정보" — the artifacts already on this room's shelves, one row per kind:
+// material class, how many, which shelf boards they sit on, weight each and in total (data/loading.json)
+const placedTableCache = {};
+function placedRows(num) {
+  if (placedTableCache[num]) return placedTableCache[num];
+  const rows = new Map();
+  for (const a of collection?.placed || []) {
+    if (a.room !== num) continue;
+    const r = rows.get(a.name) || rows.set(a.name, { name: a.name, cat: a.cat, n: 0, tiers: new Set() }).get(a.name);
+    r.n++;
+    const sh = shelfAt({ x: (a.mn[0] + a.mx[0]) / 2, y: a.mn[1] + 0.02, z: (a.mn[2] + a.mx[2]) / 2 });
+    if (sh?.tiers) { let t = 0; sh.tiers.forEach((h, i) => { if (h <= a.mn[1] + 0.05) t = i + 1; }); if (t) r.tiers.add(t); }
   }
+  return (placedTableCache[num] = [...rows.values()].sort((x, y) => y.n - x.n));
+}
+function artifactTable(num, total) {
+  const box = el('div', 'art-info');
+  const rows = placedRows(num);
+  const aud = live.rooms[num]?.count || 0;
+  const grid = el('div', 'grid');
+  const cell = (label, value) => { const b = el('div', 'box'); b.append(el('div', 'l', label), el('div', 'n', value)); grid.appendChild(b); };
+  cell('보관 유물', `${(total || 0).toLocaleString('ko-KR')}점`);
+  cell('금일 수장', `${aud.toLocaleString('ko-KR')}점`);
+  box.appendChild(grid);
+  box.appendChild(el('div', 'r-cap', `배치된 유물 ${rows.length}종 · ${rows.reduce((t, r) => t + r.n, 0).toLocaleString('ko-KR')}점`));
+  if (!rows.length) { box.appendChild(el('div', 'r-empty', '선반에 놓인 유물이 없어요')); return box; }
+  const wrap = el('div', 'r-list');
+  const tb = el('table', 'r-table');
+  const head = el('tr');
+  for (const h of ['유물', '수량', '선반', '1점', '합계']) head.appendChild(el('th', null, h));
+  tb.appendChild(el('thead')).appendChild(head);
+  const tbody = tb.appendChild(el('tbody'));
+  let sumN = 0, sumKg = 0;
+  for (const r of rows) {
+    const unit = loading.unitKg[r.cat] ?? loading.defaultKg;
+    const tr = el('tr');
+    const art = el('td', 'acell');
+    const nm = el('b', null, r.name);
+    if (catColor[r.cat]) { const dot = el('i', 'cat-dot'); dot.style.background = catColor[r.cat]; nm.prepend(dot); }
+    art.append(nm, el('small', null, r.cat || '-'));
+    const t = [...r.tiers].sort((x, y) => x - y);
+    tr.append(art, el('td', 'num', `${r.n.toLocaleString('ko-KR')}점`), el('td', 'num', t.length ? (t.length > 1 ? `${t[0]}–${t[t.length - 1]}단` : `${t[0]}단`) : '-'),
+      el('td', 'num', kg(unit)), el('td', 'num', kg(unit * r.n)));
+    tbody.appendChild(tr);
+    sumN += r.n; sumKg += unit * r.n;
+  }
+  const ft = el('tr', 'sum');
+  ft.append(el('td', null, '합계'), el('td', 'num', `${sumN.toLocaleString('ko-KR')}점`), el('td'), el('td'), el('td', 'num', kg(sumKg)));
+  tb.appendChild(el('tfoot')).appendChild(ft);
+  wrap.appendChild(tb);
+  box.appendChild(wrap);
+  box.appendChild(el('div', 'cap-src', '무게: 재질별 1점 평균 가정값(data/loading.json)'));
   return box;
 }
 function showReveal(dep, eid) {
@@ -1812,7 +1857,7 @@ function drawAdmin() {
   box.replaceChildren(...nodes);
 }
 
-window.__viewer = { camera, controls, artGeo, spaces, THREE, storeys, depositGroup, slotsByRoom, get live() { return live; }, get store() { return store; } };
+window.__viewer = { selectSpace, eidByNum, camera, controls, artGeo, spaces, THREE, storeys, depositGroup, slotsByRoom, get live() { return live; }, get store() { return store; } };
 load().catch((err) => {
   console.error(err);
   setMsg(`모델을 불러오지 못했어요: ${err.message}`);

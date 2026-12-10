@@ -56,7 +56,7 @@ async function firebaseStore(cfg, onChange) {
   const db = fs.getFirestore(app);
   const cred = await Promise.race([
     fa.signInAnonymously(auth),
-    new Promise((_, no) => setTimeout(() => no(new Error('auth timeout')), 8000)),
+    new Promise((_, no) => setTimeout(() => no(new Error('auth timeout')), 25000)),
   ]);
   const uid = cred.user.uid;
 
@@ -76,7 +76,7 @@ async function firebaseStore(cfg, onChange) {
       deps = []; snap.forEach((d) => { const x = d.data(); deps.push({ ...x, id: d.id, at: x.at?.toMillis?.() ?? Date.now() }); });
       if (!b) { b = true; done(); } else emit();
     }, reject);
-    setTimeout(() => reject(new Error('snapshot timeout')), 10000);
+    setTimeout(() => reject(new Error('snapshot timeout')), 25000); // 12/10: 10 s was too short on a busy presenter PC
   });
 
   const withTimeout = (p, ms = 10000) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new StoreError('offline', '연결이 끊겼어요')), ms))]);

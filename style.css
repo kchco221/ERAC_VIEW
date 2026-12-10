@@ -459,3 +459,12 @@ body.clean .rv-mine{display:flex;align-items:center;gap:12px;border:1px solid va
 .rv-mine .thumb img{padding:4px}
 .rv-card .cap-add{display:none}
 .rv-card .btn-row{margin-top:14px}
+/* room card tabs 실 정보 / 유물 정보 (12/10) */
+.part-cap{font-size:12.5px;font-weight:700;color:var(--ink);margin:14px 0 6px}
+.art-info .grid{margin-bottom:10px}
+.art-info .r-cap{margin:4px 0 6px}
+.art-info .r-list{max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+.r-table .cat-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.r-table tfoot td{position:sticky;bottom:0;background:#f4f4f5;font-weight:700;border-top:1px solid var(--line);padding:6px 8px;white-space:nowrap}
+.r-table tfoot td.num{color:var(--ink)}
+.art-info + .roster{margin-top:16px}
