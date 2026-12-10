@@ -5,6 +5,8 @@ import { createStore, LIMITS } from './store.js?v=12082345';
 const MODEL_URL = 'model/building.glb.gz?v=1210chair'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
 const DATA_URL = 'data/rooms.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
+const DESC_URL = 'data/room-desc.json?v=' + Date.now(); // 12/10 채현: what each non-storage room is for
+let roomDesc = { names: {}, rules: [] };
 const STRUCT_URL = 'data/structure.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
 const LOADING_URL = 'data/loading.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
 const ARTIFACTS_URL = 'data/artifacts.json?v=' + Date.now(); // small files: always fresh, so a cached old copy never mixes with new code
@@ -133,7 +135,7 @@ async function load() {
   const [buf, data, , , , structBuf, coll, artBuf, siteBuf] = await Promise.all([
     fetchModel(),
     fetch(DATA_URL).then((r) => r.json()).catch(() => ({})),
-    fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}),
+    Promise.all([fetch(STRUCT_URL).then((r) => r.json()).then((j) => { structure = j; }).catch(() => {}), fetch(DESC_URL).then((r) => r.json()).then((j) => { roomDesc = j; }).catch(() => {})]),
     fetch(LOADING_URL).then((r) => r.json()).then((j) => { loading = { ...loading, ...j }; }).catch(() => {}),
     fetch(ARTIFACTS_URL).then((r) => r.json()).then((j) => { artifacts = j.items || []; }).catch(() => {}),
     fetchModel(STRUCT_MODEL_URL, () => {}).catch((e) => { console.warn('structure model', e); return null; }),
@@ -595,7 +597,7 @@ function selectSpace(eid) {
   if (!d.count) {
     const p = document.createElement('div');
     p.className = 'empty';
-    p.textContent = isStorage(s.num) ? '아직 이 보관실에 수장된 유물이 없어요. 유물을 골라 넣어보세요!' : '유물 보관실이 아닌 실이에요.';
+    p.textContent = isStorage(s.num) ? '아직 이 보관실에 수장된 유물이 없어요. 유물을 골라 넣어보세요!' : describeRoom(s.name);
     body.appendChild(p);
   } else {
     const grid = document.createElement('div');
@@ -994,6 +996,7 @@ function capacity(num) {
   const capKg = (z.q_kPa[R.i] * area * 1000) / 9.81; // kN -> kg
   return { capKg, usedKg, addKg, baseKg, furnKg: f.kg, area, zone: d.zone, q: z.q_kPa[R.i], rho: R.rho, temp: R.temp, pct: capKg ? Math.min(100, (usedKg / capKg) * 100) : 100 };
 }
+const describeRoom = (name) => roomDesc.names?.[name] || roomDesc.rules?.find(([re]) => new RegExp(re).test(name))?.[1] || `${name}이에요.`;
 const kg = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('ko-KR', { maximumFractionDigits: v < 100000 ? 1 : 0, minimumFractionDigits: v < 100000 ? 1 : 0 })} t` : `${(v < 100 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('ko-KR')} kg`);
 const visibleDeposits = (num) => live.deposits.filter((d) => !num || d.room === num);
 const shownName = (d) => (d.hidden ? '(가려진 이름)' : `'${d.name}'`);
@@ -1436,15 +1439,15 @@ function capBar(num) {
   top.append(el('span', null, c.capKg ? `허용하중 ${kg(c.capKg)} 중` : '적재 무게'), el('b', null, c.capKg ? `${kg(c.usedKg)} · ${c.pct.toFixed(1)}%` : `${kg(c.usedKg)} (구조 구역 없음)`));
   const bar = el('div', 'cap-bar'); const fill = el('i'); fill.style.width = `${c.pct}%`; bar.appendChild(fill);
   box.append(top, bar);
-  if (c.capKg) box.appendChild(el('div', 'cap-src', `선반 자중 ${kg(c.furnKg)} + 기존 유물 ${kg(c.baseKg)}${c.addKg ? ` + 청중 ${kg(c.addKg)}` : ''} · Robot 구역 ${c.zone} (${c.q} kPa, ρ ${c.rho}%) × ${Math.round(c.area)} m²`));
-  if (c.addKg) box.appendChild(el('div', 'cap-add', `오늘 청중이 +${kg(c.addKg)} 수장`));
+  if (c.capKg) box.appendChild(el('div', 'cap-src', `선반 자중 ${kg(c.furnKg)} + 기존 유물 ${kg(c.baseKg)}${c.addKg ? ` + 금일 수장 ${kg(c.addKg)}` : ''} · Robot 구역 ${c.zone} (${c.q} kPa, ρ ${c.rho}%) × ${Math.round(c.area)} m²`));
+  if (c.addKg) box.appendChild(el('div', 'cap-add', `금일 +${kg(c.addKg)} 수장`));
   return box;
 }
 function recentList(num, n = 4) {
   const list = visibleDeposits(num).slice(-n).reverse();
   const box = el('div', 'recent');
   if (!list.length) return box;
-  box.appendChild(el('div', 'r-cap', '최근 청중이 수장한 유물'));
+  box.appendChild(el('div', 'r-cap', '최근 금일 수장 유물'));
   for (const d of list) {
     const a = artifactByCode(d.code);
     const r = el('div', 'r-row' + (d.dev === myId() ? ' mine' : ''));
@@ -1466,7 +1469,7 @@ function roomRoster(num) {
   const box = el('div', 'roster');
   const deps = visibleDeposits(num).filter((d) => !d.hidden).reverse();
   const hiddenN = visibleDeposits(num).length - deps.length;
-  box.appendChild(el('div', 'r-cap', `청중이 수장한 유물 ${deps.length}점${hiddenN ? ` · 가려진 ${hiddenN}점 제외` : ''}`));
+  box.appendChild(el('div', 'r-cap', `금일 수장 유물 ${deps.length}점${hiddenN ? ` · 가려진 ${hiddenN}점 제외` : ''}`));
   if (!deps.length) box.appendChild(el('div', 'r-empty', '아직 없어요'));
   // 12/9 채현: a proper table — which artifact, who looks after it, where it sits, when it came in
   if (deps.length) {
@@ -1491,7 +1494,6 @@ function roomRoster(num) {
   }
   const types = Object.entries(placedTypes[num] || {}).sort((x, y) => y[1] - x[1]);
   if (types.length) {
-    box.appendChild(el('div', 'r-cap r-cap2', `모델에 미리 놓인 유물 ${types.reduce((t, [, n]) => t + n, 0).toLocaleString('ko-KR')}점`));
     const chips = el('div', 'chips');
     for (const [n, c] of types) chips.appendChild(el('span', null, `${n} ${c.toLocaleString('ko-KR')}`));
     box.appendChild(chips);
@@ -1507,7 +1509,7 @@ function showReveal(dep, eid) {
   const total = el('b', 'big', '0'), aud = el('b', 'big', '0');
   const stats = el('div', 'rv-stats');
   const s1 = el('div'); s1.append(total, el('span', null, '이 보관실 유물'));
-  const s2 = el('div'); s2.append(aud, el('span', null, '오늘 청중이 수장'));
+  const s2 = el('div'); s2.append(aud, el('span', null, '금일 수장'));
   stats.append(s1, s2);
   const mineBox = el('div', 'rv-mine');
   mineBox.append(el('span', 'ic', a?.icon || '📦'));
@@ -1632,7 +1634,7 @@ function onLive(state) {
 function liveTag() {
   const tag = $('live');
   tag.hidden = false;
-  tag.textContent = `🏛 청중이 수장한 유물 ${live.total.toLocaleString('ko-KR')}점${store?.mode === 'local' ? ' · 이 기기만' : ''}`;
+  tag.textContent = `🏛 금일 수장 유물 ${live.total.toLocaleString('ko-KR')}점${store?.mode === 'local' ? ' · 이 기기만' : ''}`;
   return tag;
 }
 
@@ -1684,7 +1686,7 @@ function startScreen() {
   storeys.forEach((st, i) => { if (i <= screenTop()) shown.union(new THREE.Box3().setFromObject(st.group)); });
   fitCamera(modelRoot, shown, undefined, 1.05); // a little further out: the model now has the left part of the screen
   paintSpaces();
-  $('subtitle').textContent = DEMO ? '시연 모드 · 수장 동선 재생' : '청중 참여 · 실시간 유물 수장 현황';
+  $('subtitle').textContent = DEMO ? '시연 모드 · 수장 동선 재생' : '실시간 유물 수장 현황';
   drawBoard(live, []);
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => drawBoard(live, []), 200); }); // log count follows the panel height
 }
@@ -1694,7 +1696,7 @@ function drawBoard(prev, fresh) {
   const now = performance.now();
   const head = el('div', 'b-head');
   head.append(sloganEl('slogan big'), el('div', 'b-total'));
-  head.lastChild.append(el('b', null, live.total.toLocaleString('ko-KR')), el('span', null, '청중이 수장한 유물'));
+  head.lastChild.append(el('b', null, live.total.toLocaleString('ko-KR')), el('span', null, '금일 수장 유물'));
   const rows = el('div', 'b-rows');
   for (const [eid, s] of storageSpaces()) {
     const n = live.rooms[s.num]?.count || 0;
