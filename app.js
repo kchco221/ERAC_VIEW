@@ -779,9 +779,10 @@ function addVirtualRooms() {
     obj.renderOrder = 2;
     const edge = new THREE.LineSegments(new THREE.EdgesGeometry(bg), new THREE.LineBasicMaterial({ color: 0x1b5fc1 }));
     edge.visible = false;
-    obj.add(edge, makeLabel(r.name, bg, !r.storage));
+    const label = makeLabel(r.name, bg, !r.storage);
+    obj.add(edge, label);
     const area = Math.abs(r.poly.reduce((t, [x, z], i) => { const [x2, z2] = r.poly[(i + 1) % r.poly.length]; return t + x * z2 - x2 * z; }, 0)) / 2;
-    spaces.set(key, { num, name: r.name, storeyId: st.id, mesh: obj, edge, area, virtual: true });
+    spaces.set(key, { num, name: r.name, storeyId: st.id, mesh: obj, edge, area, virtual: true, label });
     st.group.add(obj);
   }
 }
@@ -1346,12 +1347,14 @@ function tryRoom(eid) {
   if (why) { toast(why); return; }
   openConfirm(eid);
 }
-let litLabel = null;
+// a room split into pieces carries its tag on one piece: light every tag with the same room number
+let litLabels = [];
 function lightLabel(eid) {
-  const sp = eid != null ? spaces.get(eid)?.label : null;
-  if (litLabel && litLabel !== sp) litLabel.userData.paint(false);
-  sp?.userData.paint(true);
-  litLabel = sp || null;
+  const num = eid != null ? spaces.get(eid)?.num : null;
+  const next = num != null ? [...spaces.values()].filter((x) => x.num === num && x.label).map((x) => x.label) : [];
+  for (const sp of litLabels) if (!next.includes(sp)) sp.userData.paint(false);
+  for (const sp of next) sp.userData.paint(true);
+  litLabels = next;
 }
 function endPick() {
   lightLabel(null);
