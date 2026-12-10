@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { createStore, LIMITS } from './store.js?v=12082345';
+import { createStore, LIMITS } from './store.js?v=12102330';
 
 const MODEL_URL = 'model/building.glb.gz?v=1210chair'; // made from the Revit IFC by tools/ifc_to_web.mjs
 const SPACE = 'space', CEILING = 'ceiling';
@@ -74,7 +74,8 @@ function resize() {
   renderer.setSize(host.clientWidth, host.clientHeight);
 }
 window.addEventListener('resize', resize);
-renderer.setAnimationLoop(() => { if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
+// 12/10: no drawing while the loading screen covers the page, so a busy PC still connects to the shared store in time
+renderer.setAnimationLoop(() => { if (!$('loading').hidden) return; if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
