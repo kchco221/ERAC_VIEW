@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>출토유물분석연구센터 3D 건물 지도</title>
 <meta name="description" content="BIM(IFC) 모델 기반 실별 유물 보관 현황 웹 뷰어">
-<link rel="stylesheet" href="style.css?v=12102355">
+<link rel="stylesheet" href="style.css?v=12110025">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
 </script>
@@ -14,6 +14,24 @@
 <script>/* clean look before the first paint: app.js loads after three.js, so the old blue showed on the loading screen until then */
 if (!new URLSearchParams(location.search).has('classic')) document.body.classList.add('clean');</script>
 <div id="viewer"></div>
+<!-- 시연 모드(?sc / ?screen&demo) 첫 화면: 수장하기 4단계 안내. 화면을 누르면 사라지고, 그동안 뒤에서 모델·실시간 연결을 불러옴 (채현 12/10) -->
+<script>(function () {
+  var q = new URLSearchParams(location.search);
+  if (!(q.has('sc') || (q.has('screen') && q.has('demo')))) return;
+  var steps = [['유물 고르기', '8가지 유물 중 하나를 고릅니다'], ['이름 붙이기', '유물 이름과 연구원 이름을 적습니다'], ['보관실 고르기', '보관 환경이 맞는 실을 고릅니다. 고른 실은 주황으로 표시돼요'], ['수장', '확인을 누르면 동선을 따라 선반에 놓입니다']];
+  var d = document.createElement('div');
+  d.id = 'intro'; d.className = 'intro';
+  var html = '<div class="in-head"><div class="slogan"><b>Artifact Meets Architecture</b><span>유물 정보와 건축 정보가 만나는 BIM 통합관리</span></div>'
+    + '<h1>유물 수장하기</h1><p>휴대폰으로 4단계면 출토유물분석연구센터 보관실에 유물을 수장할 수 있어요</p></div><div class="in-body">'
+    + '<div class="in-qr"><img src="img/join-qr.png" alt="참여 QR 코드"><b>휴대폰 카메라로 찍고</b><span>유물을 수장해 보세요</span></div><ol class="in-steps">';
+  steps.forEach(function (s, i) { html += '<li><img src="img/steps/' + (i + 1) + '.jpg" alt=""><div class="in-cap"><em>' + (i + 1) + '</em><div><b>' + s[0] + '</b><span>' + s[1] + '</span></div></div></li>'; });
+  html += '</ol></div><div class="in-go">화면을 누르면 시작합니다</div>';
+  d.innerHTML = html;
+  document.body.appendChild(d);
+  var close = function () { if (d.classList.contains('out')) return; d.classList.add('out'); setTimeout(function () { d.remove(); }, 450); };
+  d.addEventListener('click', close);
+  window.addEventListener('keydown', function k(e) { if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') { close(); window.removeEventListener('keydown', k); } });
+})();</script>
 
 <header class="top">
   <div class="slogan top-slogan"><b>Artifact Meets Architecture</b><span>유물 정보와 건축 정보가 만나는 BIM 통합관리</span></div>
@@ -81,6 +99,6 @@ if (!new URLSearchParams(location.search).has('classic')) document.body.classLis
   <p id="loadMsg">BIM 모델 불러오는 중…</p>
 </div>
 
-<script type="module" src="app.js?v=12102355"></script>
+<script type="module" src="app.js?v=12110025"></script>
 </body>
 </html>
