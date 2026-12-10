@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>출토유물분석연구센터 3D 건물 지도</title>
 <meta name="description" content="BIM(IFC) 모델 기반 실별 유물 보관 현황 웹 뷰어">
-<link rel="stylesheet" href="style.css?v=12110025">
+<link rel="stylesheet" href="style.css?v=12110100">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
 </script>
@@ -18,6 +18,12 @@ if (!new URLSearchParams(location.search).has('classic')) document.body.classLis
 <script>(function () {
   var q = new URLSearchParams(location.search);
   if (!(q.has('sc') || (q.has('screen') && q.has('demo')))) return;
+  window.showScIntro = show; // 12/11 채현: the 🖼 icon on the presenter screen shows it again
+  // 12/11 채현: the first ?sc visit in this tab plays the how-to tour instead; the image comes at its end (and on every F5 after)
+  if (q.has('sc')) { if (q.has('tour') || q.has('auto')) return; try { if (sessionStorage.getItem('scTourDone') !== '1') return; } catch (e) {} }
+  show();
+  function show() {
+  if (document.getElementById('intro')) return;
   var steps = [['유물 고르기', '8가지 유물 중 하나를 고릅니다'], ['이름 붙이기', '유물 이름과 연구원 이름을 적습니다'], ['보관실 고르기', '보관 환경이 맞는 실을 고릅니다. 고른 실은 주황으로 표시돼요'], ['수장', '확인을 누르면 동선을 따라 선반에 놓입니다']];
   var d = document.createElement('div');
   d.id = 'intro'; d.className = 'intro';
@@ -37,6 +43,7 @@ if (!new URLSearchParams(location.search).has('classic')) document.body.classLis
     var t = Date.now();
     if (t - lastKey < 500) { close(); window.removeEventListener('keydown', k); } else lastKey = t;
   });
+  }
 })();</script>
 
 <header class="top">
@@ -105,6 +112,6 @@ if (!new URLSearchParams(location.search).has('classic')) document.body.classLis
   <p id="loadMsg">BIM 모델 불러오는 중…</p>
 </div>
 
-<script type="module" src="app.js?v=12110025"></script>
+<script type="module" src="app.js?v=12110100"></script>
 </body>
 </html>

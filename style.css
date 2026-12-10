@@ -513,3 +513,22 @@ body.screen .card.tabbed{height:min(680px,calc(100vh - 40px))}
 .in-steps li:nth-child(3) .in-cap em{background:#ff6a13}
 .in-go{text-align:center;font-size:clamp(13px,1vw,18px);color:#6b7280;margin-top:2.2vh;animation:inBlink 2s ease-in-out infinite}
 @keyframes inBlink{50%{opacity:.35}}
+
+/* ?sc how-to tour (채현 12/11): a pointer that presses the buttons; the shield keeps stray mouse moves off the model */
+.tour-shield{position:fixed;inset:0;z-index:90;cursor:none}
+.tour-ptr{position:fixed;left:0;top:0;z-index:91;width:0;height:0;pointer-events:none;opacity:0;transition:transform .7s cubic-bezier(.45,0,.25,1),opacity .3s}
+.tour-ptr.on{opacity:1}
+.tour-ptr::before{content:"";position:absolute;left:-3px;top:-2px;width:26px;height:30px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath d='M3 2l19 17-9 1 5 9-4 2-5-9-6 6z' fill='%23111' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat;filter:drop-shadow(0 2px 3px #0005)}
+.tour-ptr::after{content:"";position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;background:#ff6a1355;border:2px solid #ff6a13;opacity:0;transform:scale(.3)}
+.tour-ptr.press::after{animation:tourPress .6s ease-out}
+@keyframes tourPress{0%{opacity:1;transform:scale(.3)}100%{opacity:0;transform:scale(1.4)}}
+/* ?sc corner: entry QR + ▶ 사용법 시연 / 🖼 수장 안내 icons beside it (채현 12/11) */
+body.screen .sc-corner{position:fixed;left:20px;bottom:20px;z-index:12;display:flex;align-items:flex-end;gap:10px}
+body.screen .sc-corner .join-qr{position:static}
+.sc-tools{display:flex;flex-direction:column;gap:8px}
+.sc-tool{display:flex;flex-direction:column;align-items:center;gap:3px;width:60px;padding:9px 0 7px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font:inherit;font-size:11px;font-weight:600;cursor:pointer}
+.sc-tool:hover{border-color:#ff6a13;color:#ff6a13}
+.sc-tool i{display:block;width:26px;height:26px;border-radius:13px;background:#ff6a13 no-repeat center/14px}
+.sc-tool.play i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M4 2l8 5-8 5z' fill='%23fff'/%3E%3C/svg%3E");background-position:55% 50%}
+.sc-tool.pic i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Crect x='1.5' y='2.5' width='11' height='9' rx='1.5' fill='none' stroke='%23fff' stroke-width='1.4'/%3E%3Cpath d='M3 10l3-3.5 2 2 1.5-1.5L11 10z' fill='%23fff'/%3E%3Ccircle cx='9.3' cy='5' r='1' fill='%23fff'/%3E%3C/svg%3E")}

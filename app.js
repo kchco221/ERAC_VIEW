@@ -16,8 +16,15 @@ const ARTIFACT_MODEL_URL = 'model/artifacts.glb.gz'; // simplified artifact fami
 const params = new URLSearchParams(location.search);
 // 12/9 채현: short addresses ?sc (= ?screen&demo) and ?ad (= ?admin); the long ones still work
 const SC = params.has('sc');
-const SCREEN = SC || params.has('screen'); // presenter view for the projector: live board, exploded floors
-const DEMO = SC || params.has('demo');     // presenter screen also plays the artifact routes (when 채현 demonstrates)
+// 12/11 채현: the first ?sc visit in a browser tab plays a how-to tour on the ordinary site view (TOUR), then reloads
+// into the presenter screen behind the 4-step image. sessionStorage keeps the 'seen' mark through F5 / Ctrl+F5 in that
+// tab only; a new tab (or T on the presenter screen) plays it again. Default: each click / → moves one step (PPT-like);
+// ?sc&auto runs it on timers (5 s, 3 s, 10 s, 13 s). ?sc&tour forces the tour.
+let TOUR = false;
+if (SC) { TOUR = params.has('tour') || params.has('auto'); try { if (sessionStorage.getItem('scTourDone') !== '1') TOUR = true; } catch {} }
+const TOUR_CLICK = !params.has('auto');
+const SCREEN = !TOUR && (SC || params.has('screen')); // presenter view for the projector: live board, exploded floors
+const DEMO = !TOUR && (SC || params.has('demo'));     // presenter screen also plays the artifact routes (when 채현 demonstrates)
 const ADMIN = params.has('ad') || params.has('admin');
 const CLEAN = !params.has('classic'); // clean look is the default since 12/7 (채현); ?classic shows the old colours
 if (CLEAN) document.body.classList.add('clean');   // reset / hide names / delete deposits
@@ -208,6 +215,7 @@ async function load() {
   $('loading').hidden = true;
   if (SCREEN) return startScreen();
   if (ADMIN) return startAdmin();
+  if (TOUR) return startTour();
 
   const deep = artifactByCode(params.get('a')); // card QR opened with the phone's own camera app
   let seenGuide = false;
@@ -385,7 +393,7 @@ function focusRoom(eid) {
   camTween = { t0: performance.now(), p0: camera.position.clone(), q0: controls.target.clone(), p1: center.clone().add(dir.multiplyScalar(dist)), q1: center };
 }
 function runCamTween() {
-  const k = Math.min(1, (performance.now() - camTween.t0) / 600), e = 1 - (1 - k) ** 3;
+  const k = Math.min(1, (performance.now() - camTween.t0) / (camTween.dur || 600)), e = 1 - (1 - k) ** 3;
   camera.position.lerpVectors(camTween.p0, camTween.p1, e);
   controls.target.lerpVectors(camTween.q0, camTween.q1, e);
   if (k >= 1) camTween = null;
@@ -1756,7 +1764,16 @@ function startScreen() {
   const join = el('div', 'join-qr');
   const qr = el('img'); qr.src = 'img/join-qr.png'; qr.alt = '참여 QR 코드';
   join.append(qr, el('b', null, '휴대폰 카메라로 찍고'), el('span', null, '유물을 수장해 보세요'));
-  document.body.appendChild(join);
+  // 12/11 채현: two icons beside the QR (?sc only) — ▶ plays the how-to tour again, 🖼 shows the 4-step image again
+  if (SC) {
+    const corner = el('div', 'sc-corner');
+    const tools = el('div', 'sc-tools');
+    const tool = (cls, label, fn) => { const b = el('button', 'sc-tool ' + cls); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.append(el('i'), el('span', null, label)); b.addEventListener('click', fn); tools.appendChild(b); };
+    tool('play', '사용법 시연', replayTour);
+    tool('pic', '수장 안내', () => window.showScIntro?.());
+    corner.append(join, tools);
+    document.body.appendChild(corner);
+  } else document.body.appendChild(join);
   controls.autoRotateSpeed = 0.5;
   setSpin(spin);
   showFloor('all');
@@ -1858,6 +1875,109 @@ function drawAdmin() {
   if (!live.deposits.length) table.appendChild(el('div', 'sub', '아직 수장 기록이 없어요'));
   nodes.push(table);
   box.replaceChildren(...nodes);
+}
+
+
+// ---------- ?sc how-to tour (채현 12/11) ----------
+// Plays on the real site with live data: a pointer glides to each button and presses it, as a person would.
+// Auto: 전체 turns 5 s → 지하층·1F·2F·3F·지붕층 3 s each → back to 2F → 보관 현황 10 s → off → 뼈보관실-1 10 s →
+// 유물 정보 tab 13 s → 유물 수장하기 → the 4-step image (reload into ?sc). Default: every step waits for a click / → / Space;
+// with ?sc&auto the timers run (a click still skips ahead). Esc jumps to the end.
+// ▶ on the ?sc presenter screen (or T): play the tour again in this tab
+function replayTour() { try { sessionStorage.removeItem('scTourDone'); } catch {} location.replace(location.pathname + '?sc'); }
+if (SC && !TOUR) window.addEventListener('keydown', (e) => {
+  if ((e.key === 't' || e.key === 'T' || e.key === 'ㅅ') && !e.target.closest?.('input, textarea')) replayTour();
+});
+function startTour() {
+  $('guide').hidden = true;
+  const shield = el('div', 'tour-shield'); // the audience's view stays untouched by stray mouse moves
+  const ptr = el('div', 'tour-ptr');
+  document.body.append(shield, ptr);
+  let next = null, timer = 0, ended = false, queued = false;
+  // a click while the pointer is still moving is kept (one at most) and used by the next step, so no click is lost
+  const go = (byUser) => { clearTimeout(timer); const f = next; next = null; if (f) f(); else if (byUser === true) queued = true; };
+  const hold = (ms) => new Promise((res) => {
+    if (queued) { queued = false; return res(); }
+    next = res; if (!TOUR_CLICK || ms === 0) timer = setTimeout(go, ms);
+  });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  shield.addEventListener('click', () => go(true));
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { ended = true; go(); return finish(); }
+    if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(true); }
+  });
+  // pointer: glide to a screen point, then a press ripple
+  const moveTo = async (x, y) => { ptr.classList.add('on'); ptr.style.transform = `translate(${x}px, ${y}px)`; await sleep(750); };
+  const press = async () => { ptr.classList.remove('press'); void ptr.offsetWidth; ptr.classList.add('press'); await sleep(250); };
+  const centre = (node) => { const r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  ptr.style.transform = `translate(${innerWidth * 0.62}px, ${innerHeight * 0.72}px)`;
+  // the camera jumps inside showFloor; turn that jump into a slow glide
+  const glide = (fn, dur = 1300) => {
+    const p0 = camera.position.clone(), q0 = controls.target.clone();
+    fn();
+    if (p0.distanceTo(camera.position) + q0.distanceTo(controls.target) < 1e-3) return;
+    camTween = { t0: performance.now(), dur, p0, q0, p1: camera.position.clone(), q1: controls.target.clone() };
+    camera.position.copy(p0); controls.target.copy(q0);
+  };
+  const clickNode = async (node, act = () => node.click()) => { if (!node) return; await moveTo(...centre(node)); await press(); glide(act); };
+  const floorBtn = (name) => { const st = storeys.find((s) => s.name === name); return st && document.querySelector(`#floors button[data-key="${st.id}"]`); };
+  function finish() {
+    try { sessionStorage.setItem('scTourDone', '1'); } catch {}
+    location.replace(location.pathname + '?sc'); // same tab, same ?sc: the 4-step image shows first, the presenter screen loads behind
+  }
+  const run = async () => {
+    // 1. 전체 view turning, ~100° over 5 s (time-based, so a slow PC turns the same amount)
+    ptr.classList.remove('on');
+    let spinning = true;
+    const t0 = performance.now(), rate = (Math.PI * 0.55) / 5000;
+    let last = t0;
+    const spin = (t) => {
+      if (!spinning) return;
+      const off = camera.position.clone().sub(controls.target);
+      off.applyAxisAngle(new THREE.Vector3(0, 1, 0), rate * Math.min(t - last, 5000 - (last - t0)) * (t - t0 < 5000 ? 1 : 0));
+      camera.position.copy(controls.target).add(off);
+      last = t;
+      if (t - t0 < 5000) requestAnimationFrame(spin);
+    };
+    requestAnimationFrame(spin);
+    await hold(5000); spinning = false;
+    // 2. floors from the bottom, 3 s each
+    for (const f of ['지하층', '1F', '2F', '3F', '지붕층']) {
+      if (ended) return;
+      await clickNode(floorBtn(f));
+      await hold(3000 + 1300);
+    }
+    if (ended) return;
+    // 3. back to 2F, 보관 현황 on for 10 s, then off
+    await clickNode(floorBtn('2F')); await hold(1800);
+    if (ended) return;
+    await clickNode($('heatBtn')); await hold(10000);
+    if (ended) return;
+    await clickNode($('heatBtn')); await hold(1200);
+    if (ended) return;
+    // 4. 뼈보관실-1: point at the room in the model and open its card, 10 s
+    const room = [...spaces.entries()].find(([, s]) => s.name === '뼈보관실-1' && !s.virtual) || [...spaces.entries()].find(([, s]) => s.name === '뼈보관실-1');
+    if (room) {
+      const [eid, s] = room;
+      s.mesh.geometry.computeBoundingBox();
+      const c = s.mesh.geometry.boundingBox.clone().applyMatrix4(s.mesh.matrixWorld).getCenter(new THREE.Vector3()).project(camera);
+      const r = renderer.domElement.getBoundingClientRect();
+      await moveTo(r.left + (c.x + 1) / 2 * r.width, r.top + (1 - c.y) / 2 * r.height);
+      await press();
+      selectSpace(eid); focusRoom(eid);
+    }
+    await hold(10000);
+    if (ended) return;
+    // 5. 유물 정보 tab, 13 s
+    await clickNode([...document.querySelectorAll('#cBody .tabs button')].find((b) => b.textContent.includes('유물 정보')));
+    await hold(13000);
+    if (ended) return;
+    // 6. 유물 수장하기 → the 4-step image
+    await moveTo(...centre($('scanBtn'))); await press(); await sleep(350);
+    finish();
+  };
+  // the tour starts with the first click (or key) on the site view
+  next = () => { queued = false; run(); };
 }
 
 window.__viewer = { selectSpace, eidByNum, camera, controls, artGeo, spaces, THREE, storeys, depositGroup, slotsByRoom, get live() { return live; }, get store() { return store; } };
