@@ -302,15 +302,19 @@ function floorArea(geo) {
 // lifts and the wind lobby get none
 const NO_TAG = /복도|ELEV|방풍실|로비/i;
 function addRoomLabels() {
-  const best = new Map();
+  // 12/10 채현: a name that appears twice on a floor gets a tag on each piece, with its room number
+  // ("무기물재료보관실 301-02"); slivers under 8 m² stay untagged
+  const byKey = new Map();
   for (const s of spaces.values()) {
     if (s.virtual || !s.name || NO_TAG.test(s.name)) continue;
-    const g = s.mesh.geometry; g.computeBoundingBox();
-    const sz = g.boundingBox.getSize(new THREE.Vector3()), area = sz.x * sz.z;
     const k = `${s.storeyId}|${s.name}`;
-    if (!best.has(k) || best.get(k).area < area) best.set(k, { s, area });
+    (byKey.get(k) || byKey.set(k, []).get(k)).push(s);
   }
-  for (const { s } of best.values()) s.mesh.add(makeLabel(s.name, s.mesh.geometry, !isStorage(s.num)));
+  for (const list of byKey.values()) {
+    const big = list.filter((s) => s.area >= 8);
+    const tagged = big.length > 1 ? big : [list.reduce((m, s) => (s.area > m.area ? s : m))];
+    for (const s of tagged) s.mesh.add(makeLabel(tagged.length > 1 ? `${s.name} ${shortNum(s.num)}` : s.name, s.mesh.geometry, !isStorage(s.num)));
+  }
 }
 // room name tags (12/8 채현: a little smaller, and on every room, not only the artifact rooms).
 // Artifact rooms get the dark tag; other rooms a smaller, lighter one so the vaults still stand out.
@@ -534,10 +538,10 @@ function selectSpace(eid) {
   const base = rooms[s.num] || {};
   const lv = live.rooms[s.num];
   const d = { ...base, count: roomCount(s.num) };
-  $('cTag').textContent = isStorage(s.num) ? `수장고 · ${ENV[base.env] || ''}` : '선택한 실 · IfcSpace';
+  $('cTag').textContent = isStorage(s.num) ? `수장고 · ${ENV[base.env] || ''}` : base.tagOnly ? '선택한 실' : '선택한 실 · IfcSpace';
   $('cNote').hidden = true; // 12/10 채현: no prototype / made-up-numbers note
   $('cName').textContent = s.name;
-  $('cFloor').textContent = `${st ? st.name + ' · ' : ''}${s.virtual ? '실 번호' : 'IFC 실 번호'} ${s.num} · ${s.area.toFixed(1)} m²`;
+  $('cFloor').textContent = `${st ? st.name + ' · ' : ''}${base.tagOnly ? '' : `${s.virtual ? '실 번호' : 'IFC 실 번호'} ${s.num} · `}${s.area.toFixed(1)} m²`;
   const body = $('cBody');
   body.replaceChildren();
   if (isStorage(s.num)) {
@@ -619,15 +623,10 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
   const sec = el('div', 'struct');
   const gaugeBox = el('div', 'gauge-box');
-  const rhoRow = el('div', 'rho-row');
-  rhoRow.appendChild(el('span', 'rl', '슬래브 철근비 ρ'));
-  const chips = el('div', 'rho-chips');
-  rhoRow.appendChild(chips);
-  sec.append(gaugeBox, rhoRow);
-  sec.appendChild(el('div', 'note', `구역 ${zoneKey} · 수용하중: Robot 해석 · 면적: IFC 실 형상`));
+  sec.append(gaugeBox); // 12/10 채현: the building is built — one reinforcement ratio per zone, no picking
+  sec.appendChild(el('div', 'note', `구역 ${zoneKey} · 설계 철근비 ρ ${L.rho}% · 수용하중: Robot 해석 · 면적: IFC 실 형상`));
 
   const draw = (i) => {
-    chips.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === i));
     const q = z.q_kPa[i];
     const capT = (q * A) / 9.81;
     const ratio = capT > 0 ? usedT / capT : Infinity;
@@ -655,15 +654,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
     }
     gaugeBox.appendChild(rows);
   };
-  const ai = structure.rho.indexOf(L.rho);
-  structure.rho.forEach((r, i) => {
-    const b = el('button', null, `${r.toFixed(r < 1 ? 2 : 1)}%`);
-    b.type = 'button';
-    if (i === ai && z.rho_applied != null) b.title = '설계 적용 철근비';
-    b.addEventListener('click', () => draw(i));
-    chips.appendChild(b);
-  });
-  draw(ai >= 0 ? ai : 1);
+  draw(zoneRho(z).i);
   return sec;
 }
 
@@ -702,7 +693,7 @@ function inPoly(x, z, poly) {
 }
 function virtualRoomAt(x, y, z) {
   for (const [num, r] of Object.entries(rooms)) {
-    if (!r?.poly) continue;
+    if (!r?.poly || !r.storage) continue; // name-only stand-ins (tagOnly) hold no shelves
     if (Math.abs(y - r.floor) < 1.6 && inPoly(x, z, r.poly)) return num;
   }
   return null;
@@ -744,7 +735,7 @@ function addVirtualRooms() {
     obj.renderOrder = 2;
     const edge = new THREE.LineSegments(new THREE.EdgesGeometry(bg), new THREE.LineBasicMaterial({ color: 0x1b5fc1 }));
     edge.visible = false;
-    obj.add(edge, makeLabel(r.name, bg));
+    obj.add(edge, makeLabel(r.name, bg, !r.storage));
     const area = Math.abs(r.poly.reduce((t, [x, z], i) => { const [x2, z2] = r.poly[(i + 1) % r.poly.length]; return t + x * z2 - x2 * z; }, 0)) / 2;
     spaces.set(key, { num, name: r.name, storeyId: st.id, mesh: obj, edge, area, virtual: true });
     st.group.add(obj);
@@ -963,7 +954,6 @@ function capacity(num) {
   const capKg = (z.q_kPa[R.i] * area * 1000) / 9.81; // kN -> kg
   return { capKg, usedKg, addKg, baseKg, furnKg: f.kg, area, zone: d.zone, q: z.q_kPa[R.i], rho: R.rho, temp: R.temp, pct: capKg ? Math.min(100, (usedKg / capKg) * 100) : 100 };
 }
-window.__erac = { slots: () => Object.fromEntries([...slotsByRoom].map(([k, v]) => [k, v.length])), preset: () => collection.placed.filter((p) => p.preset).length, capacity, furniture, get rooms() { return rooms; }, spaces: () => [...spaces.values()].map(({ num, name, area, virtual }) => ({ num, name, area, virtual })), collection: () => collection };
 const kg = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('ko-KR', { maximumFractionDigits: v < 100000 ? 1 : 0, minimumFractionDigits: v < 100000 ? 1 : 0 })} t` : `${(v < 100 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('ko-KR')} kg`);
 const visibleDeposits = (num) => live.deposits.filter((d) => !num || d.room === num);
 const shownName = (d) => (d.hidden ? '(가려진 이름)' : `'${d.name}'`);
