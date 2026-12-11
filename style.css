@@ -72,7 +72,7 @@ body.picking .top,body.picking .legend{visibility:hidden}
 body.picking .floors{top:calc(118px + env(safe-area-inset-top))}
 
 .toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));background:#1d2530;color:#fff;
-  padding:12px 18px;border-radius:16px;font-size:14px;font-weight:700;z-index:30;box-shadow:0 4px 16px #0004;width:max-content;max-width:calc(100vw - 32px);text-align:center;animation:drop .25s ease-out}
+  padding:12px 18px;border-radius:16px;font-size:14px;font-weight:700;z-index:60;box-shadow:0 4px 16px #0004;width:max-content;max-width:calc(100vw - 32px);text-align:center;animation:drop .25s ease-out}
 
 /* presenter screen (?screen) */
 .board{position:fixed;right:24px;top:24px;width:340px;background:var(--panel);border-radius:18px;padding:18px 20px;box-shadow:0 4px 18px #0002}
@@ -257,6 +257,8 @@ body.screen .board{top:20px;right:20px;bottom:20px;width:520px;display:flex;flex
 .b-foot{font-size:11.5px;color:var(--quiet)}
 
 /* ---- admin ---- */
+.ad-status{margin:8px 0;padding:10px 12px;border-radius:12px;font-weight:700;font-size:14px;background:#eef1f4}
+.ad-status.ok{background:#e3f4e6;color:#1d6b2c}.ad-status.bad{background:#fde8e6;color:#a32a1c}
 .admin-panel{position:fixed;inset:12px;z-index:40;background:var(--panel);border-radius:18px;padding:18px;overflow:auto;box-shadow:0 4px 24px #0003}
 .ad-head{display:flex;align-items:baseline;gap:10px}
 .ad-head span{font-size:12px;color:var(--quiet)}
