@@ -1075,6 +1075,7 @@ function elevatorXZ() {
 }
 // The route follows the team's Revit review (ERAC-review.html): 1F loading entrance → freight elevator → corridors → room.
 // A timetable of steps (drive, call, board, ride up, unload, drive), each with its own time, like the team's player.
+const SCREEN_TRIP_MS = 6000;
 const SPEED_H = 4.2, SPEED_V = 2.2; // m/s on screen (sped up from real walking pace)
 function startTrip(dep, done, opts = {}) {
   const sp = spaceByNum(dep.room);
@@ -1082,7 +1083,9 @@ function startTrip(dep, done, opts = {}) {
   const st1 = storeys.find((x) => x.name === '1F') || storeys[1] || storeys[0];
   const st = sp && storeys.find((x) => x.id === sp.storeyId);
   if (!sp || !ev || !st) { arriving.delete(dep.id); drawDeposits(); done?.(); return null; }
-  arriving.add(dep.id);
+  // 12/11 채현 "다른 사람 수장이 시연 화면에 늦게 보인다": on the presenter screen the piece sits on its shelf at once,
+  // the cart route only plays over it (phone sim still waits for the cart)
+  if (!SCREEN) arriving.add(dep.id);
   drawDeposits();
   const slot = depositGroup.children.find((m) => m.userData.key === dep.id);
   sp.mesh.geometry.computeBoundingBox();
@@ -1113,7 +1116,8 @@ function startTrip(dep, done, opts = {}) {
     }
     if (q.wait) add(q.p, q.p, q.after || q.label, q.wait);
   });
-  const k = Math.min(1, 15000 / tAcc); // keep it under ~15 s
+  // 12/11 채현 "시연 모드 동선이 느리다": the presenter screen plays each route in at most 6 s (phone sim stays ~15 s)
+  const k = Math.min(1, (SCREEN ? SCREEN_TRIP_MS : 15000) / tAcc); // keep it under ~15 s
   segs.forEach((g) => { g.t0 *= k; g.dur *= k; });
   const total = tAcc * k;
   const labels = [...new Set(segs.map((g) => g.label))];
@@ -1173,7 +1177,7 @@ function simFloor(t, st) {
 // presenter demo: deposits wait in line and set off a little apart, at most MAX_TRIPS on screen at once,
 // so 20 phones storing together give 20 routes one after another instead of 6 and the rest lost
 const tripQueue = [];
-const MAX_TRIPS = 8, TRIP_GAP_MS = 700;
+const MAX_TRIPS = 8, TRIP_GAP_MS = 400; // 12/11: 0.7 s → 0.4 s apart, routes are shorter now
 let lastTripStart = -1e9;
 function pumpTrips(now = performance.now()) {
   while (tripQueue.length && trips.length < MAX_TRIPS && now - lastTripStart >= TRIP_GAP_MS) {
@@ -1749,7 +1753,7 @@ function onLive(state) {
       const up = (live.rooms[s.num]?.count || 0) - (prev.rooms[s.num]?.count || 0);
       if (up > 0) { if (SCREEN) hitRoom(eid, up); else flashes.set(eid, performance.now()); }
     }
-    if (SCREEN && DEMO) for (const d of fresh) { tripQueue.push(d); arriving.add(d.id); } // every deposit gets its route (12/9: past 6 at once they were dropped)
+    if (SCREEN && DEMO) for (const d of fresh) tripQueue.push(d); // every deposit gets its route (12/9: past 6 at once they were dropped)
   }
   prevLoaded = true;
   const tag = liveTag();
