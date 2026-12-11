@@ -85,7 +85,11 @@ window.addEventListener('resize', resize);
 // 12/10 채현 "자동 회전 안 된다": OrbitControls turned a fixed angle per frame, so on the slow presenter PC the auto-turn
 // all but stopped; now it turns by elapsed time (autoRotateSpeed 1 = one turn a minute at any frame rate)
 let lastFrame = 0;
-renderer.setAnimationLoop((now) => { if (!$('loading').hidden) return; const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 1 / 60; lastFrame = now; if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(dt); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
+// 12/11 채현 "렉": while the opaque 4-step intro covers the presenter screen, draw only twice a second (the model still
+// reaches the GPU before the intro closes, but the PC is free for loading and the live connection)
+let lastIntroDraw = 0;
+const introUp = () => { const d = document.getElementById('intro'); return d && !d.classList.contains('out'); };
+renderer.setAnimationLoop((now) => { if (!$('loading').hidden) return; if (introUp()) { if (now - lastIntroDraw < 500) return; lastIntroDraw = now; } const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 1 / 60; lastFrame = now; if (trips.length || tripQueue.length) runTrips(); if (camTween) runCamTween(); controls.update(dt); if (flashes.size) runFlashes(); renderer.render(scene, camera); });
 
 // ---------- materials ----------
 const spaceIdle = () => new THREE.MeshBasicMaterial({ color: 0x1b5fc1, transparent: true, opacity: 0.05, depthWrite: false });
@@ -897,8 +901,42 @@ function readArtifactMeshes(buf) {
     geo.setAttribute('position', new THREE.BufferAttribute(acc(prim.attributes.POSITION), 3));
     geo.setIndex(new THREE.BufferAttribute(acc(prim.indices), 1));
     geo.computeVertexNormals();
-    artGeo[node.extras.type] = { geo, size: node.extras.size };
+    artGeo[node.extras.type] = { geo, size: node.extras.size, low: SC || SCREEN ? lowPoly(geo) : geo };
   }
+}
+// 12/11 채현: on the presenter PC (?sc / ?screen) the ~2,000 artifacts already on the shelves are a few pixels each, yet
+// at ~2,800 triangles apiece they made up most of the 9 million triangles drawn every frame. Draw them from a coarse
+// copy (vertex clustering on an 8-cell grid, ~150–540 triangles); the artifacts deposited live keep the full shape.
+function lowPoly(geo, cells = 8) {
+  const pos = geo.attributes.position.array, idx = geo.index.array;
+  geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox;
+  const s = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) / cells || 1;
+  const ids = new Map(), remap = new Uint32Array(pos.length / 3), sum = [];
+  for (let v = 0; v < pos.length / 3; v++) {
+    const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+    const k = Math.floor((x - min.x) / s) + ',' + Math.floor((y - min.y) / s) + ',' + Math.floor((z - min.z) / s);
+    let id = ids.get(k);
+    if (id == null) { id = sum.length; ids.set(k, id); sum.push([0, 0, 0, 0]); }
+    const a = sum[id]; a[0] += x; a[1] += y; a[2] += z; a[3]++;
+    remap[v] = id;
+  }
+  const out = [], seen = new Set();
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = remap[idx[i]], b = remap[idx[i + 1]], c = remap[idx[i + 2]];
+    if (a === b || b === c || a === c) continue;
+    const k = [a, b, c].sort((m, n) => m - n).join(',');
+    if (seen.has(k)) continue;
+    seen.add(k); out.push(a, b, c);
+  }
+  if (out.length < idx.length * 0.05 || out.length < 120) return geo; // too thin to cluster (the scroll): keep it as it is
+  const p = new Float32Array(sum.length * 3);
+  sum.forEach((a, i) => { p[i * 3] = a[0] / a[3]; p[i * 3 + 1] = a[1] / a[3]; p[i * 3 + 2] = a[2] / a[3]; });
+  const low = new THREE.BufferGeometry();
+  low.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  low.setIndex(out);
+  low.computeVertexNormals();
+  return low;
 }
 const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); // fallback, bottom-centred like the family meshes
 const storeyOfY = (y) => storeys.reduce((b, s) => (y >= s.elevation - 0.3 ? s : b), storeys[0]);
@@ -916,7 +954,7 @@ function drawPlaced() {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (const g of groups.values()) {
     const shape = artGeo[g.type];
-    const im = new THREE.InstancedMesh(shape?.geo || unitBox, catMat(g.cat), g.list.length);
+    const im = new THREE.InstancedMesh(shape?.low || shape?.geo || unitBox, catMat(g.cat), g.list.length);
     g.list.forEach((a, i) => {
       const d = [a.mx[0] - a.mn[0], a.mx[1] - a.mn[1], a.mx[2] - a.mn[2]];
       const pos = new THREE.Vector3((a.mn[0] + a.mx[0]) / 2, a.mn[1], (a.mn[2] + a.mx[2]) / 2);
